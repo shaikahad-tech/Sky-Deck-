@@ -328,8 +328,8 @@ float noise3(vec3 p){
 }
 vec3 shadowPos(vec3 p){
  vec3 a=normalize(cross(sun,vec3(0,1,0)));
- p-=vec3(0,4,20);
- return vec3(dot(a,p)/34.,dot(cross(a,sun),p)/30.,-dot(sun,p)/65.);
+ p-=vec3(0,4,-34);
+ return vec3(dot(a,p)/110.,dot(cross(a,sun),p)/96.,-dot(sun,p)/153.);
 }
 float visibility(vec3 p){
  vec3 u=shadowPos(p)*.5+.5;
@@ -383,14 +383,14 @@ vec4 packHDR(vec3 c){
  P=position*instance.w+instance.xyz;N=normal;st=data.xy;material=int(data.z+.5);
  if(shadow){gl_Position=vec4(shadowPos(P),1.);return;}
  vec3 p=P-eye;p.xz=rot(yaw)*p.xz;p.yz=rot(pitch)*p.yz;
- gl_Position=vec4(p.x*1.56/aspect,p.y*1.56,p.z*1.0008-.10,p.z);
+ gl_Position=vec4(p.x*1.56/aspect,p.y*1.56,p.z*1.002-1.0,p.z);
  }`;
  const vary=`in vec3 P,N;in vec2 st;flat in int material;
  float leaf(){return texture(needles,st).a;}`;
  const shadowPass=program(vert,common+vary+`void main(){if(material==2&&leaf()<.39)discard;}`);
 
  const solid=program(vert,common+vary+`
- uniform vec4 steps[20];
+ uniform vec2 selectedPos;uniform float planning;uniform vec4 steps[20];
  out vec4 color;
  float trail(float z){return 1.6*sin(z*.23)+.6*sin(z*.47);}
  vec3 brdf(vec3 n,vec3 v,vec3 l,float rough,vec3 base,float metal){
@@ -401,11 +401,11 @@ vec4 packHDR(vec3 c){
  }
  void main(){
  int m=material;
- if(mirrored&&P.y<.001)discard;
+ if(mirrored&&P.y<.1)discard;
  if(m==2&&leaf()<.39)discard;
  vec3 n=normalize(N),v=normalize(eye-P);
  if(dot(n,v)<0.)n=-n;
- vec2 uv=m==0?P.xz*.29:st;
+ vec2 uv=(m==0||m>=16)?P.xz*.29:st;
  vec4 t=texture(tex,uv),detail=texture(tex,uv*4.);
  float h=t.b,rough=.65,metal=0.,wet=.0;
  vec3 base=vec3(.1);
@@ -446,13 +446,31 @@ vec4 packHDR(vec3 c){
  h=.03*detail.r+.08*t.b+.1*wear;rough=.44-.17*wear;
  }else if(m==6){metal=.83;base=vec3(.42,.207,.079)*(.32+t.g);rough=.26;h=.022*t.b;}
  else if(m==7){color=packHDR(vec3(11.,5.6,1.35));return;}
+ else if(m==12){color=packHDR(vec3(2.65,1.33,.49));return;}
+ else if(m==13){color=packHDR(vec3(3.8,.048,.019));return;}
+ else if(m>=16){
+  h=.016*t.b;
+  base=(m==17?vec3(.1,.46,.24):vec3(.072,.19,.094))*(.4+t.g+t.b*.35);
+  if(m==21)base=vec3(.026,.126,.075)*(.46+t.g);
+  if(m==18||m==20){
+   wet=m==20?1.:(.47+.42*t.g)*(1.-smoothstep(9.,60.,eye.y));
+   base=m==20?vec3(.009,.055,.072):vec3(.048,.054,.064)*(.35+t.b);
+   rough=.19;h=.013*t.r;
+  }
+  if(m==19)base=vec3(.28,.18,.095)*t.b;
+ }else{
+  base=m==8?vec3(.56,.122,.057):m==9?vec3(.84,.83,.7):m==10?vec3(.043,.074,.098):m==11?vec3(.037,.13,.2):m==14?vec3(.045,.39,.51):vec3(.96,.53,.12);
+  base*=.78+.36*t.b;metal=(m==11||m==10)?.54:.07;rough=m==11?.08:.36;h=.04*t.b;
+  if(m==9||m==10)base*=.8+.2*smoothstep(.01,.04,abs(fract(st.x*.8)-.5));
+  if(m==8){vec2 brick=vec2(st.x*1.9+mod(floor(st.y*5.),2.)*.5,st.y*5.);if(min(fract(brick).x,fract(brick).y)<.056)base*=.56;}
+ }
  vec3 dx=dFdx(P),dy=dFdy(P),s=cross(dy,n),r=cross(n,dx);
  float det=dot(dx,s);
  n=normalize(n-sign(det)*.014*(dFdx(h)*s+dFdy(h)*r)/max(.0000001,abs(det)));
  vec4 normalTex=texture(normalMap,uv)*2.-1.;
- if(m==0){
+ if(m==0||m==18||m==20){
   vec2 ripple=texture(normalMap,uv*.63+time*vec2(.016,.022)).rg*2.-1.;
-  vec2 slope=mix(normalTex.xy*.48,ripple*.039,wet);
+  vec2 slope=mix(normalTex.xy*.48,ripple*(m==20?.26:.039),wet);
   n=normalize(n+vec3(slope.x,0.,slope.y));
  }else if(m==1||m==5){
   vec3 tang=normalize(cross(n,vec3(0,1,0)));
@@ -469,13 +487,22 @@ vec4 packHDR(vec3 c){
  vec3 L=lights[i]-P;float d=dot(L,L);
  if(d<47.)light+=brdf(n,v,normalize(L),rough,base,metal)*amber*15.*(1.-smoothstep(16.,47.,d))/(.13+d);
  }
- if(m==0&&wet>.02&&!mirrored){
+ if((m==0||m==18||m==20)&&wet>.02&&!mirrored){
   vec2 q=gl_FragCoord.xy/resolution;
   vec2 slope=rot(yaw)*n.xz;
   vec4 reflected=texture(mirrorMap,vec2(q.x,1.-q.y)+slope*.22);
   vec3 water=reflected.a>.001?reflected.rgb*reflected.a*12.:sky(ref);
-  float f=.52+.44*pow(1.-max(0.,dot(n,v)),3.);
-  light=mix(light*.8,water*vec3(.91,1.08,1.18)+vec3(.019,.04,.05),wet*f);
+  float f=.45+.47*pow(1.-max(0.,dot(n,v)),3.);
+  if(m==20)water=mix(water,vec3(.017,.117,.149),.79);light=mix(light*.8,water*vec3(.91,1.08,1.18)+vec3(.019,.04,.05),wet*f);
+ }
+ if(P.z<0.&&m!=20&&P.y<.06){
+  vec2 a=abs(P.xz-selectedPos);
+  if(max(a.y,dot(a,vec2(.866,.5)))<5.94)light+=vec3(.12,.7,.46);
+  vec2 cell=vec2(-P.x/10.392305,(P.z+66.)/12.);
+  float r=floor(cell.x+.5);
+  vec2 d=abs(vec2((cell.x-r)*10.392305,(fract(cell.y-r*.5+.5)-.5)*12.));
+  float edge=max(d.y,dot(d,vec2(.866,.5)));
+  if(abs(edge-6.)<.085)light+=vec3(.15,.34,.32)*planning;
  }
  color=packHDR(light);
  }`);
@@ -490,7 +517,7 @@ vec4 packHDR(vec3 c){
  vec3 p=vec3(eye.x+(r.x-.5)*17.,.009+.32*t*(1.-t),eye.z+(r.y-.5)*17.)-eye;
  p.x+=t*.052;
  p.xz=rot(yaw)*p.xz;p.yz=rot(pitch)*p.yz;
- gl_Position=vec4(p.x*1.56/aspect,p.y*1.56,p.z*1.0008-.10,p.z);
+ gl_Position=vec4(p.x*1.56/aspect,p.y*1.56,p.z*1.002-1.0,p.z);
  gl_PointSize=clamp(9./p.z,1.,5.);
  opacity=.4*(1.-t);
  }`,`in float opacity;out vec4 color;
@@ -502,14 +529,14 @@ vec4 packHDR(vec3 c){
  float i=float(gl_InstanceID);
  vec3 a=fract(vec3(i)*vec3(.1031,.1030,.0973));
  a+=dot(a,a.yzx+33.33);a=fract((a.xxy+a.yzz)*a.zyx);
- float rate=7.+a.y*6.;
+ float rate=7.+fract(a.x*21.+a.z*53.)*6.;
  vec3 span=vec3(23.,13.,23.);
  vec3 p=mod(a*span+vec3(-1.8,-rate,.32)*time-eye,span)-span*.5;
  float len=.085+.19*a.x;
  p+=float(gl_VertexID)*len*vec3(.16,1.,-.035);
- fade=(.085+.22*a.x)*smoothstep(0.,1.,p.y+eye.y)*smoothstep(.15,2.,length(p));
+ fade=(.16+.32*a.x)*(1.-smoothstep(8.,52.,eye.y))*smoothstep(0.,1.,p.y+eye.y)*smoothstep(.15,2.,length(p));
  p.xz=rot(yaw)*p.xz;p.yz=rot(pitch)*p.yz;
- gl_Position=vec4(p.x*1.56/aspect,p.y*1.56,p.z*1.0008-.10,p.z);
+ gl_Position=vec4(p.x*1.56/aspect,p.y*1.56,p.z*1.002-1.0,p.z);
  }`,`uniform highp sampler2D depthMap;in float fade;out vec4 color;void main(){if(gl_FragCoord.z>texelFetch(depthMap,ivec2(gl_FragCoord.xy),0).r)discard;color=vec4(.46,.71,.87,fade);}`);
  const post=program(quad,common+`
  uniform vec3 prevEye;
@@ -519,10 +546,10 @@ vec4 packHDR(vec3 c){
  void main(){
  vec2 screen=uv*2.-1.;
  vec3 ray=world(vec3(screen*vec2(aspect,1.)/1.56,1.));
- float z=.10/(1.0008-(texture(depthMap,uv).r*2.-1.));
- float dist=min(75.,z*length(ray));ray=normalize(ray);
+ float z=1./(1.002-(texture(depthMap,uv).r*2.-1.));
+ float dist=min(280.,z*length(ray));ray=normalize(ray);
  vec4 sampleColor=texture(frame,uv);
- vec3 rgb=z>122.?sky(ray):sampleColor.rgb*sampleColor.a*12.;
+ vec3 rgb=z>485.?sky(ray):sampleColor.rgb*sampleColor.a*12.;
  // Reproject the current world point into the previous camera. Reject foreground edges.
  vec3 prev=eye+ray*dist-prevEye;
  prev.xz=rot(prevAngle.x)*prev.xz;prev.yz=rot(prevAngle.y)*prev.yz;
@@ -532,7 +559,7 @@ vec4 packHDR(vec3 c){
   float total=1.;
   for(int j=1;j<=6;j++){
    vec2 q=uv+motion*(float(j)/6.);
-   float D=.1/(1.0008-(texture(depthMap,q).r*2.-1.));
+   float D=1./(1.002-(texture(depthMap,q).r*2.-1.));
    float weight=1.-smoothstep(.04,.28,abs(D-z)/z);
    vec4 tap=texture(frame,q);
    rgb+=tap.rgb*tap.a*12.*weight;total+=weight;
@@ -546,7 +573,7 @@ vec4 packHDR(vec3 c){
   for(int i=0;i<12;i++){
    float a=float(i)*2.39996+jitter*.67;
    vec2 delta=vec2(cos(a)/aspect,sin(a))*(.008+.009*float(i))/max(z,.6);
-   float other=.10/(1.0008-(texture(depthMap,uv+delta).r*2.-1.));
+   float other=1./(1.002-(texture(depthMap,uv+delta).r*2.-1.));
    float gap=z-other;
    occ+=smoothstep(.012,.105,gap)*(1.-smoothstep(.17,.72,gap));
   }
@@ -560,9 +587,9 @@ vec4 packHDR(vec3 c){
  vec3 p=eye+ray*dist*f;
  float cloud=noise3(p*.32+vec3(time*.095,0.,0.));
  float low=exp(-max(0.,p.y)*.75);
- float density=(.013+.089*low*smoothstep(.26,.84,cloud))*(1.-smoothstep(8.,26.,p.y));
- float loss=1.-exp(-density*dist/14.);
- vec3 tint=vec3(.27,.406,.49)+visibility(p)*vec3(.42,.39,.33)*(.58+phase*2.);
+ float density=(.011+.061*low*smoothstep(.26,.84,cloud))*(1.-smoothstep(8.,26.,p.y));
+ density*=mix(1.,.068,smoothstep(3.,40.,eye.y));float loss=1.-exp(-density*dist/14.);
+ vec3 tint=vec3(.175,.30,.385)+visibility(p)*vec3(.31,.295,.23)*(.58+phase*2.);
  int nearest=int(clamp(floor((p.z-.25)/5.4),0.,9.));
  vec3 delta=lights[nearest]-p;
  tint+=amber*.87/(.27+dot(delta,delta));
@@ -590,12 +617,12 @@ vec4 packHDR(vec3 c){
 
  const groups=[];let vertices=[];
  function mesh(instances){
-  const vao=gl.createVertexArray();gl.bindVertexArray(vao);
-  function buf(a){gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(a),gl.STATIC_DRAW)}
+  const buffers=[];const vao=gl.createVertexArray();gl.bindVertexArray(vao);
+  function buf(a){const b=gl.createBuffer();buffers.push(b);gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(a),gl.STATIC_DRAW)}
   buf(vertices);
   for(let i=0;i<3;i++){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,3,gl.FLOAT,false,36,i*12)}
   buf(instances);gl.enableVertexAttribArray(3);gl.vertexAttribPointer(3,4,gl.FLOAT,false,16,0);gl.vertexAttribDivisor(3,1);
-  groups.push([vao,vertices.length/9,instances.length/4]);vertices=[]
+  groups.push([vao,vertices.length/9,instances.length/4,buffers]);vertices=[]
  }
  function face(a,b,c,d,n,m,u=1,v=1){
   for(let i of [0,1,2,0,2,3])vertices.push(...[a,b,c,d][i],...n,i===1||i===2?u:0,i>=2?v:0,m)
@@ -625,7 +652,7 @@ vec4 packHDR(vec3 c){
  for(let i=0;i<1900;i++){
   let z=random()*87-6,x=random()*74-37;
   if(Math.abs(x-trail(z))<2.05+random()*1.28||Math.abs(x)>z*.98+9)continue;
-  if(z<4&&Math.abs(x)<4.2)continue;
+  if((z<4&&Math.abs(x)<4.2)||Math.hypot(x,z-41)>44)continue;
   let near=Math.abs(x)<13&&z<44;
   trees[near?0:1].push(x,0,z,.49+random()*.98)
  }
@@ -653,7 +680,145 @@ vec4 packHDR(vec3 c){
  tube(0,1.08,0,.42,.115,.115,7,12);
  for(let i=0;i<4;i++)tube(.13*cos(i*PI/2),1.08,.13*sin(i*PI/2),.43,.013,.013,6,6);
  tube(0,1.49,0,.185,.232,.04,6);tube(0,1.66,0,.069,.042,.001,6);mesh(poles);
- face([-70,0,-10],[70,0,-10],[70,0,100],[-70,0,100],[0,1,0],0);mesh([0,0,0,1]);
+ disk(0,-.012,41,45,0,44);face([-350,-.28,-350],[350,-.28,-350],[350,-.28,350],[-350,-.28,350],[0,1,0],20);mesh([0,0,0,1]);
+ const fixed=groups.length,cityLamps=[],walls=[];
+ const centers=t=>[-10.392305*t.r,12*(t.q+t.r/2)-66];
+ let plots=[],lastCity='',focus=[-1000,-1000],hoverId=0;
+ function box(x,y,z,w,h,d,m){
+  const a=x-w/2,b=x+w/2,c=z-d/2,e=z+d/2,u=y+h;
+  for(let X of [a,b])face([X,y,c],[X,y,e],[X,u,e],[X,u,c],[X===a?-1:1,0,0],m,d,h);
+  for(let Z of [c,e])face([a,y,Z],[b,y,Z],[b,u,Z],[a,u,Z],[0,0,Z===c?-1:1],m,w,h);
+  face([a,u,c],[b,u,c],[b,u,e],[a,u,e],[0,1,0],m,w,d);
+  face([a,y,c],[b,y,c],[b,y,e],[a,y,e],[0,-1,0],m,w,d)
+ }
+ function disk(x,y,z,r,m,n=16){
+  const pt=i=>[x+r*cos(i*tau/n),y,z+r*sin(i*tau/n)];
+  for(let j=0;j<n;j++)face([x,y,z],pt(j),pt(j+1),[x,y,z],[0,1,0],m)
+ }
+ function paving(x,z,X,Z,w,y,m){
+  let a=Math.atan2(Z-z,X-x),u=sin(a)*w/2,v=-cos(a)*w/2;
+  face([x-u,y,z-v],[x+u,y,z+v],[X+u,y,Z+v],[X-u,y,Z-v],[0,1,0],m)
+ }
+ function block(t){
+  let {x,z,kind:k}=t;
+  const lamp=t.connected?12:10;
+  for(let i of [-1,1]){
+   box(x+i*4.97,.028,z,2.06,.079,2.88,4);
+   for(let j of [-1,1]){box(x+i*4.1,.23,z+j*2.79,.74,.64,1.38,10);box(x+i*4.1,.85,z+j*2.79,.66,.48,1.26,17)}
+  }
+  walls.push([x,z,4.25,4.25]);
+  box(x,.035,z,9,.21,9,4);
+  if(k==='Power'){
+   tube(x,.2,z,13,.53,.24,9);box(x,13,z,1,.8,1.8,9);
+   for(let i=0;i<3;i++){
+    let a=i*tau/3+.44;
+    const pt=(u,v)=>[x+u*cos(a)-v*sin(a),13.28+u*sin(a)+v*cos(a),z-.98];
+    face(pt(0,-.18),pt(5,-.07),pt(5,.04),pt(1,.48),[0,0,-1],9)
+   }
+   box(x,13,z-1,.54,.52,.4,13);
+   for(let i of [-1,1])box(x+i*2,.25,z,1.8,1.65,4,10);
+   return
+  }
+  if(k==='Water'){
+   for(let i of [-2,2])for(let j of [-2,2])box(x+i,.2,z+j,.36,6,.36,6);
+   tube(x,5,z,1,1.7,3.4,10,24);tube(x,6,z,4,3.4,3.4,14,24);
+   for(let y of [6,7.2,9.9])tube(x,y,z,.19,3.48,3.48,9,24);
+   tube(x,10,z,1.6,3.65,.01,10,24);box(x,11.5,z,.2,.25,.2,13);return
+  }
+  const office=k==='Jobs',clinic=k==='Clinic',school=k==='School';
+  const floors=office?6+t.id%3:clinic?3:2,top=floors*2.75+.24;
+  const wall=office?10:clinic?9:school?15:8;
+  box(x,.22,z,7.3,top-.22,7.3,wall);
+  for(let j=0;j<floors;j++){
+   let y=.24+j*2.75;
+   box(x,y,z,7.65,.18,7.65,office?14:4);
+   for(let i of [-1,1])for(let d=-2;d<=2;d++){
+    const win=((j*31+d*13+t.id+i+200)%7<4)?lamp:11;
+    for(let side of [0,1]){
+     let a=side?d*1.39:i*3.67,b=side?i*3.67:d*1.39;
+     let door=d===0&&!j;
+     box(x+a,y+(door?.16:.74),z+b,side?1.13:.12,door?2.22:1.39,side?.12:1.13,door?11:win);
+     box(x+a,y+.66,z+b,side?1.27:.27,.09,side?.27:1.27,10)
+    }
+   }
+  }
+  box(x,top,z,8,.39,8,10);
+  if(k==='Homes'){
+   for(let i of [-1,1]){
+    face([x+i*4.2,top+.28,z-4.2],[x+i*4.2,top+.28,z+4.2],[x,top+2.8,z+4.2],[x,top+2.8,z-4.2],[i*.51,.86,0],8,7,5);
+    face([x-4,top,z+i*4],[x+4,top,z+i*4],[x,top+2.8,z+i*4],[x,top+2.8,z+i*4],[0,0,i],8)
+   }
+   box(x+1.9,top,z+1,.8,2.65,.8,8)
+  }else if(clinic){
+   box(x,top+.45,z,5,.14,1.35,13);box(x,top+.45,z,1.35,.15,5,13);
+   for(let i of [-1,1]){box(x+3.8*i,top-1.4,z,.22,.53,2.4,13);box(x+3.8*i,top-2.35,z,.23,2.4,.52,13)}
+  }else{
+   box(x,top+.36,z,3.7,1.28,3,wall);tube(x,top+1.5,z,3,.07,.045,6);
+   box(x+.7,top+3.55,z,1.46,.88,.08,school?13:14)
+  }
+  for(let i of [-1,1]){
+   box(x+i*4,2.68,z,1.7,.17,3.5,14);
+   box(x+i*4,2.58,z,1.5,.095,3.1,lamp)
+  }
+ }
+ function sync(){
+  const key=JSON.stringify(data.tiles);
+  if(lastCity===key)return;
+  lastCity=key;
+  for(const [vao,,,buffers] of groups.splice(fixed)){
+   gl.deleteVertexArray(vao);buffers.forEach(b=>gl.deleteBuffer(b))
+  }
+  plots=data.tiles.map(t=>{let [x,z]=centers(t);return {...t,x,z}});
+  seed=238;walls.length=cityLamps.length=0;
+  let pines=[];
+  // Conifer crowns retain volume at map distances.
+  for(const t of plots){
+   const {x,z,kind:k}=t;
+   disk(x,0,z,6.94,k==='Residential'?17:k==='Commercial'?14:16,6);
+   if(k==='Road'){
+    disk(x,.025,z,2.68,18);
+    for(const v of plots){
+     if(v.kind!=='Road'||v.id<=t.id||Math.hypot(x-v.x,z-v.z)>12.01)continue;
+     paving(x,z,v.x,v.z,5.36,.023,18);
+     for(let j=1;j<12;j+=3){
+      let a=(v.x-x)/12,b=(v.z-z)/12;
+      paving(x+a*j,z+b*j,x+a*(j+1.4),z+b*(j+1.4),.115,.049,15)
+     }
+    }
+    if(t.r===0){
+     for(let i of [-1,1]){
+      box(i*2.82,0,z,.26,.145,12,9);
+      for(let j=0;j<8;j++)box(i*3.94,0,z-5.25+j*1.5,1.96,.126,1.476,4);
+      if(t.q%2===0){
+       for(let j=0;j<3;j++)box(i*4.39,.54+j*.1,z,.34,.075,2,8);
+       for(let j of [-.77,.77])box(i*4.39,.13,z+j,.12,.47,.11,10)
+      }
+     }
+     if(t.q===-1||t.q===2)for(let j=-3;j<=3;j++)box(j*.71,.037,z+2.9,.43,.032,1.68,9)
+    }
+    const X=x+(t.id%2?3.32:-3.32);
+    tube(X,0,z,3.83,.095,.059,10);
+    box(X,3.8,z,.67,.16,.67,10);box(X,3.22,z,.38,.58,.38,t.connected?7:13);
+    if(t.connected)cityLamps.push([X,3.45,z])
+   }else if(k==='Empty'){
+    for(let j=0;j<(t.connected?2:7);j++){
+     let a=random()*tau,r=2.4+2.85*random();
+     let X=x+r*cos(a),Z=z+r*sin(a);
+     if(Math.abs(X)>2.9||Z<-126)pines.push(X,0,Z,.17+random()*(t.connected?.14:.38))
+    }
+   }else if(!['Residential','Commercial'].includes(k))block(t)
+  }
+  // The historic footpath continues past the last buildable road.
+  for(let t of plots.filter(t=>t.r===0&&t.kind==='Empty'))paving(0,t.z-6,0,t.z+6,3.1,.064,19);
+  disk(-8,0,-129,4,4);tube(-8,0,-129,10,2,1.15,9);tube(-8,5,-129,1.8,1.65,1.48,8);
+  tube(-8,10,-129,.5,1.9,1.9,10);tube(-8,10.5,-129,1.7,1,1,7);tube(-8,12.2,-129,1.5,1.85,.03,8);
+  walls.push([-8,-129,2,2]);
+  mesh([0,0,0,1]);pine(48);
+  for(let j=0;j<6;j++)tube(0,2.4+j*1.96,0,4.6,2.9-.37*j,.035,21,9);
+  if(pines.length)mesh(pines);else vertices=[];
+  bind(sunTarget,2048,2048);draw(shadowPass)
+ }
+
  function draw(p){
   use(p);gl.enable(gl.DEPTH_TEST);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   gl.uniform1i(loc('shadow'),p===shadowPass?1:0);
@@ -662,7 +827,7 @@ vec4 packHDR(vec3 c){
  }
  bind(sunTarget,2048,2048);draw(shadowPass);
  let previous;
- let w,h,fb,mirror,clock=0,z=0,look=0,tilt=-.105,last=0,walk=0,stride=0,token,stepIndex=0;
+ let w,h,fb,mirror,clock=0,z=0,look=0,tilt=-.038,last=0,walk=0,stride=0,token,stepIndex=0;
  let steps=new Float32Array(80).fill(-100);
  const keys=new Set();
  function resize(){
@@ -674,32 +839,69 @@ vec4 packHDR(vec3 c){
  function tick(now){
   const dt=Math.min(.07,(now-last)/1000);last=now;
   clock+=dt;
-  const dz=dt*1.95*((keys.has('w')||keys.has('arrowup')||walk?1:0)-(keys.has('s')||keys.has('arrowdown')?1:0));
-  z=Math.max(0,Math.min(44,z+dz));if(z>=44)walk=0;
-  if(z>0&&z<44)stride+=Math.abs(dz);
-  if(stride>.51){stride=0;steps.set([trail(z)+(stepIndex%2?.12:-.12),z,clock,1],4*(stepIndex++%20))}
+  if(!data){token=requestAnimationFrame(tick);return}
+  sync();
   if(!fb||w!==Math.min(1600,innerWidth)||Math.abs(w*innerHeight/innerWidth-h)>1)resize();
-  const yaw=Math.atan((trail(z+7)-trail(z))/7)+look;
-  const camera=[trail(z),1.42+.023*sin(z*6),z,yaw,tilt];
+  level+=(targetLevel-level)*(1-Math.exp(-dt*6));
+  if(Math.abs(level-targetLevel)<.002)level=targetLevel;
+  const flying=level>.06;
+  const run=keys.has('shift')?9:4.1;
+  if(!flying&&!document.querySelector('dialog').open){
+   let forward=+keys.has('w')-keys.has('s'),side=+keys.has('d')-keys.has('a');
+   if(walk){
+    if(z>44)walk=0;
+    else{
+     const aim=z<-3?0:trail(z+2);
+     const wanted=Math.atan2(aim-x,2);
+     look+=Math.atan2(sin(wanted-look),cos(wanted-look))*dt*5;
+     forward=1
+    }
+   }
+   const dx=run*dt*(forward*sin(look)+side*cos(look)),dz=run*dt*(forward*cos(look)-side*sin(look));
+   let before=x,prior=z;
+   if(pass(x+dx,z))x+=dx;
+   if(pass(x,z+dz))z+=dz;
+   stride+=Math.hypot(x-before,z-prior);
+   if(stride>.51){stride=0;steps.set([x+(stepIndex%2?.12:-.12),z,clock,1],4*(stepIndex++%20))}
+   if(walk&&z===prior&&x===before&&dt>0){walk=0;notify('Path blocked. Walk around the obstacle with WASD.')}
+  }
+  const yaw=look+Math.atan2(sin(-PI/2-look),cos(-PI/2-look))*Math.min(1,level*1.4);
+  const angle=tilt+(-1.19-tilt)*Math.min(1,Math.pow(level,.59));
+  const height=1.68+level*level*142;
+  const backDistance=(height-1.68)*.4;
+  const cx=x+(panX-x)*level,cz=z+(panZ-z)*level;
+  const camera=[cx-backDistance*sin(yaw),height,cz-backDistance*cos(yaw),yaw,angle];
+  const all=[...cityLamps];
+  for(let i=0;i<lights.length;i+=3)all.push(lights.slice(i,i+3));
+  const nearLights=all.sort((a,b)=>(a[0]-cx)**2+(a[2]-cz)**2-(b[0]-cx)**2-(b[2]-cz)**2).slice(0,10).flat();
+  const chosen=plots.find(t=>t.id===(hoverId||selected));
+  focus=chosen?[chosen.x,chosen.z]:[-1000,-1000];
+  lastCamera=camera;
+  document.body.classList.toggle('street',targetLevel<.1);
+  const title=document.querySelector('#district');
+  const zone=z>=0?'Blackpine Trail':z<-105?'West Landing':z<-35?'Lantern Row':'Pine Gate';
+  if(title.textContent!==zone)title.textContent=zone;
+
+
   previous??=camera;
   for(let p of [solid,splash,post,rain]){
    use(p);gl.uniform1f(loc('time'),clock);gl.uniform1f(loc('storm'),1);
-   gl.uniform1f(loc('aspect'),w/h);gl.uniform1f(loc('yaw'),yaw);gl.uniform1f(loc('pitch'),tilt);
-   const height=1.42+.023*sin(z*6);
+   gl.uniform1f(loc('aspect'),w/h);gl.uniform1f(loc('yaw'),yaw);gl.uniform1f(loc('pitch'),angle);
+   const height=camera[1];
    gl.uniform2f(loc('resolution'),w,h);
-   gl.uniform3f(loc('eye'),trail(z),height,z);
-   gl.uniform3fv(loc('lights'),lights);
+   gl.uniform3f(loc('eye'),camera[0],height,camera[2]);
+   gl.uniform3fv(loc('lights'),nearLights);
    if(p===solid){
-    gl.uniform4fv(loc('steps'),steps);
+    gl.uniform4fv(loc('steps'),steps);gl.uniform2fv(loc('selectedPos'),focus);gl.uniform1f(loc('planning'),Math.min(1,height/65));
     gl.uniform1i(loc('mirrored'),1);
     gl.uniform1i(loc('mirrorMap'),0);
-    gl.uniform1f(loc('pitch'),-tilt);
-    gl.uniform3f(loc('eye'),trail(z),-height,z);
+    gl.uniform1f(loc('pitch'),-angle);
+    gl.uniform3f(loc('eye'),camera[0],-height,camera[2]);
     bind(mirror,w>>1,h>>1);draw(p);
     gl.uniform1i(loc('mirrored'),0);
     gl.uniform1i(loc('mirrorMap'),6);
-    gl.uniform1f(loc('pitch'),tilt);
-    gl.uniform3f(loc('eye'),trail(z),height,z);
+    gl.uniform1f(loc('pitch'),angle);
+    gl.uniform3f(loc('eye'),camera[0],height,camera[2]);
     bind(fb,w,h);draw(p)
    }
    else if(p===splash||p===rain){
@@ -717,39 +919,161 @@ vec4 packHDR(vec3 c){
   }
   token=requestAnimationFrame(tick)
  }
- canvas.onpointerdown=e=>canvas.setPointerCapture(e.pointerId);
- canvas.onpointermove=e=>{if(canvas.hasPointerCapture(e.pointerId)){look+=e.movementX*.004;tilt=Math.min(1.22,Math.max(-1.24,tilt-e.movementY*.004))}};
- return {start(){last=performance.now();token=requestAnimationFrame(tick)},stop(){cancelAnimationFrame(token);keys.clear();walk=0},
- key(k,down){if(down)keys.add(k);else keys.delete(k);if(down&&k===' '){walk=1-walk}if(down&&k==='r'){previous=null;look=0;tilt=-.105;z=0;walk=0}},
- blur(){keys.clear();walk=0}}
-}
-
-function forestView(){
- let renderer;
- const panel=document.createElement('div');
- panel.id='forest';panel.hidden=true;
- panel.innerHTML='<canvas aria-label="Blackpine trail"></canvas><div class="trailTop"><div><small>BRACKEN BAY &nbsp; / &nbsp; FOREST</small><h1>Blackpine Trail</h1></div><button id="leave">← City map</button></div><div class="trailHelp">W / S &nbsp; Walk &nbsp; · &nbsp; Drag to look &nbsp; · &nbsp; Space &nbsp; Auto-walk &nbsp; · &nbsp; R &nbsp; Reset &nbsp; · &nbsp; H &nbsp; Hide controls</div>';
- document.body.append(panel);
- const back=panel.querySelector('button'),open=document.getElementById('enterForest');
- function exit(){if(location.hash==='#forest')history.replaceState(null,'',location.pathname+location.search);panel.hidden=true;renderer?.stop();open.focus()}
- back.onclick=exit;
- open.onclick=()=>{
-  pause();panel.classList.remove('clean');panel.hidden=false;back.focus();
-  try{renderer??=blackpine(panel.querySelector('canvas'));renderer.start()}
-  catch(e){console.error(e);exit();notify('The forest needs WebGL 2. Your city is still available.',true)}
+ let x=0,level=1,targetLevel=1,panX=6,panZ=-82,lastCamera,drag;
+ z=-97;
+ function pass(X,Z){
+  if(Z>0)return Z<55&&Math.abs(X)<28&&Math.hypot(X,Z-41)<44.7;
+  return plots.some(t=>Math.hypot(t.x-X,t.z-Z)<6.1)&&!walls.some(([u,v,w,d])=>Math.abs(X-u)<w&&Math.abs(Z-v)<d)
+ }
+ function aimAt(e){
+  if(!lastCamera)return;
+  const [X,Y,Z,a,b]=lastCamera;
+  const u=(e.clientX*2-innerWidth)/innerHeight/1.56,v=(1-e.clientY*2/innerHeight)/1.56;
+  const dy=v*cos(b)+sin(b),dz=cos(b)-v*sin(b);
+  if(dy>=0)return;
+  const rx=u*cos(a)+dz*sin(a),rz=dz*cos(a)-u*sin(a);
+  // Pick the nearest solid facade or roof before intersecting the parcel plane.
+  let best=-Y/dy,hit=null;
+  for(const t of plots){
+   const height=({Jobs:2.75*(6+t.id%3)+.64,Homes:7,Clinic:8.9,School:6.3,Power:13,Water:11})[t.kind];
+   if(!height)continue;
+   const radius=t.kind==='Power'?.74:3.77;
+   const axis=(offset,dir)=>[(offset-radius)/(dir||1e-9),(offset+radius)/(dir||1e-9)].sort((a,b)=>a-b);
+   const [x0,x1]=axis(t.x-X,rx),[z0,z1]=axis(t.z-Z,rz);
+   const near=Math.max(0,x0,z0,(height-Y)/dy);
+   if(near<Math.min(best,x1,z1)){hit=t;best=near}
+  }
+  if(hit)return hit;
+  let A=X-Y*rx/dy,B=Z-Y*rz/dy;
+  return plots.find(t=>{let p=Math.abs(A-t.x),q=Math.abs(B-t.z);return q<=6&&p*.866+q*.5<=6})
+ }
+ function zoom(n){
+  walk=0;
+  if(n===1){if(location.hash==='#street'||location.hash==='#forest')window.history.replaceState(null,'',location.pathname+location.search);panX=6;panZ=-82;tilt=-.038;look=0}
+  if(n<.1&&targetLevel>=.1){by("tip").hidden=true;
+   const t=plots.find(t=>t.id===selected);
+   if(t){const road=plots.filter(v=>v.kind==='Road').sort((a,b)=>Math.hypot(a.x-t.x,a.z-t.z)-Math.hypot(b.x-t.x,b.z-t.z))[0];x=road.x;z=road.z;look=Math.atan2(t.x-x,t.z-z)}
+   if(!pass(x,z)){x=0;z=-126}
+   pause();hoverId=0
+  }
+  targetLevel=n<.1?0:Math.min(1,n);
+  if(targetLevel>0)document.body.classList.remove('cinema')
+ }
+ function go(where){
+  selected=0;choose('Inspect');zoom(0);look=0;tilt=-.038;x=0;
+  z=where==='forest'?0:-97;if(!pass(x,z))z=-126
+ }
+ canvas.onwheel=e=>{e.preventDefault();zoom(targetLevel+Math.sign(e.deltaY)*Math.min(.22,Math.abs(e.deltaY)*.0025))};
+ canvas.onpointerdown=e=>{drag=[e.clientX,e.clientY,0];canvas.setPointerCapture(e.pointerId)};
+ canvas.onpointermove=e=>{
+  if(!drag){
+   const hit=targetLevel?aimAt(e):null;hoverId=hit?.id||0;
+   const tip=by('tip');tip.hidden=!hit;
+   if(hit){tip.textContent=hit.kind+' · '+hit.id+(hit.kind==='Empty'&&hit.connected?' · Buildable':!hit.connected&&hit.kind!=='Empty'?' · No access':'');tip.style.left=e.clientX+15+'px';tip.style.top=e.clientY+16+'px'}
+   return
+  }
+  let dx=e.clientX-drag[0],dy=e.clientY-drag[1];drag=[e.clientX,e.clientY,drag[2]+Math.hypot(dx,dy)];
+  if(!targetLevel){walk=0;look+=dx*.004;tilt=Math.min(1.22,Math.max(-1.24,tilt-dy*.004))}
+  else{panZ-=dx*.16*level;panX+=dy*.16*level}
  };
- for(let event of ['keydown','keyup'])window.addEventListener(event,e=>{
-  if(panel.hidden)return;
+ canvas.onpointercancel=()=>drag=null;
+ canvas.onpointerup=e=>{if(drag&&drag[2]<5&&level>.15)selectTile(aimAt(e));drag=null};
+ canvas.onpointerleave=()=>{hoverId=0;by("tip").hidden=true};
+ window.addEventListener('blur',()=>{keys.clear();walk=0});
+ for(let type of ['keydown','keyup'])window.addEventListener(type,e=>{
+  const k=e.key.toLowerCase(),down=type==='keydown';
+  if(!down)keys.delete(k);
+  if(document.querySelector('dialog').open||e.ctrlKey||e.metaKey||e.altKey)return;
+  if(targetLevel>0)return;
   e.stopImmediatePropagation();
-  if(e.metaKey||e.ctrlKey||e.altKey)return;
-  if(e.key==='Escape'){exit();return}
-  if(e.key.toLowerCase()==='h'&&event==='keydown'&&!e.repeat){panel.classList.toggle('clean');return}
-  if(e.key==='Tab'){e.preventDefault();back.focus();return}
-  if(e.key==='Enter')return;
-  e.preventDefault();if(!e.repeat)renderer?.key(e.key.toLowerCase(),event==='keydown')
+  if(k==='enter'||k==='tab')return;
+  e.preventDefault();if(!down||e.repeat)return;
+  keys.add(k);
+  if('wasd'.includes(k))walk=0;
+  if(k==='escape'||k==='home')zoom(1);
+  if(k===' ')walk=1-walk;
+  if(k==='h')document.body.classList.toggle('cinema');
+  if(k==='r')go('city');
+  if(k==='e')stories(closest());
  },true);
- window.addEventListener('blur',()=>renderer?.blur());
- window.addEventListener('hashchange',()=>{if(location.hash==='#forest'&&panel.hidden)open.click();else if(!location.hash&&!panel.hidden)exit()});
- if(location.hash==='#forest')open.click()
+ function closest(){
+  if(z>0)return {kind:'Forest',id:0};
+  return plots.filter(t=>!['Empty','Road'].includes(t.kind)).sort((a,b)=>Math.hypot(x-a.x,z-a.z)-Math.hypot(x-b.x,z-b.z))[0]
+ }
+ by('streetBtn').onclick=()=>{if(selected)zoom(0);else go('city')};by('enterForest').onclick=()=>go('forest');
+ by('overhead').onclick=()=>zoom(1);by('storyBtn').onclick=()=>stories(closest());
+ by('journal').onclick=()=>stories(plots.find(t=>t.id===selected)||plots.find(t=>t.kind==='Homes'));
+ scene.magnify=n=>zoom(!n?1:targetLevel+(n<1?.14:-.14));
+ function route(){if(location.hash==='#forest')go('forest');else if(location.hash==='#street')go('city');else zoom(1)}
+ window.addEventListener('hashchange',route);
+ if(location.hash)queue.then(route);
+ token=requestAnimationFrame(tick)
 }
-window.addEventListener('DOMContentLoaded',forestView);
+function startBay(){
+ const root=document.createElement('div');root.id='bayHUD';
+ root.innerHTML='<div id="tip" hidden></div><div id="cityButtons"><button id="streetBtn">Street level ↓</button><button id="journal">Bay stories</button></div><div id="walkHUD"><div><small>BRACKEN BAY</small><h1 id="district">Lantern Row</h1></div><button id="storyBtn">Nearby story · E</button><button id="overhead">↑ City map</button></div><div id="directions">WASD to walk　 ·　 Drag to look　 ·　 Space to follow the trail　 ·　 H to hide controls</div>';
+ document.body.append(root);
+ const canvas=document.createElement('canvas');canvas.id='bay';document.body.insertBefore(canvas,document.querySelector('header'));
+ try{blackpine(canvas)}catch(e){console.error(e);canvas.remove();root.remove();by('enterForest').hidden=true;notify('WebGL unavailable. Using the 2D map.',true)}
+}
+window.addEventListener('DOMContentLoaded',startBay);
+
+
+// Local fiction with reading links. No external requests until the reader chooses a link.
+const archives={
+ shore:['National Archives · Ida Lewis','https://prologue.blogs.archives.gov/2015/03/24/ida-wilson-lewis-lighthouse-keeper-and-fearless-federal-worker/'],
+ town:['National Park Service · Pullman pay and rent','https://www.nps.gov/articles/000/fact-or-fiction-did-pullman-use-scrip.htm'],
+ books:['Smithsonian · Packhorse librarians','https://www.smithsonianmag.com/history/horse-riding-librarians-were-great-depression-bookmobiles-180963786/'],
+ health:['Royal Flying Doctor Service · A single leased plane','https://www.flyingdoctor.org.au/news/landmarks-across-perth-city-light-flying-doctor-day/'],
+ water:['NYC DEP · The Croton Aqueduct','https://home4.nyc.gov/site/dep/water/history-of-new-york-citys-drinking-water.page'],
+ road:['National Park Service · Winter in Glacier','https://www.nps.gov/glac/planyourvisit/winter.htm'],
+ woods:['National Park Service · Isle Royale lookouts','https://www.nps.gov/isro/learn/isle-royale-fire-towers.htm'],
+ power:['US Department of Energy · Microgrids','https://www.energy.gov/sites/default/files/2024-01/2024-01-18%20Microgrid%20Overview%20Fact%20Sheet.pdf']
+};
+const bayTales={
+ Homes:['The spare key','town','When the mill sold its cottages, the new owners changed every lock. Nell, who had kept a key for every night worker on the row, woke at four to the sound of a spoon against her window. Downstairs stood a dozen neighbors. Each held a freshly cut key for her ring.'],
+ Jobs:['The missing hour','town','At the end of each shift, a clerk crossed out the hour the ferry workers spent waiting for the tide. One Friday the crew wheeled the office clock onto the pier. The clerk stood beside it in the rain for fifty-three minutes. On Monday a new column appeared in the wages book.'],
+ School:['A book with two endings','books','A mare brought the school its first library in two salt-stained bags. One novel had lost its last page. Every class wrote an ending and tucked it into the binding. When the original finally turned up, the children voted to file it with the others, under Anonymous.'],
+ Clinic:['Runway of kettles','health','The pilot could hear the clinic on the radio but could see only rain. At the nurse’s suggestion every household along the field carried out a polished kettle and a torch. The pilot followed two rows of little moons. The next morning nobody could remember which kettle was theirs.'],
+ Power:['The last waltz','power','During the first island test the turbine could run the clinic or the dance hall. The band unplugged its amplifiers. Through the open hall windows the dancers heard a thin, steady whistle from the hill. The fiddler found its key and played until the batteries came back.'],
+ Water:['The uphill bell','water','The tank keeper promised the first glass to whoever heard water coming down the new gravity line. His daughter tied a tiny brass bell to the float. It rang at two in the morning. By the time he had found his slippers, she had filled two glasses.'],
+ Lighthouse:['One more crossing','shore','The keeper counted six wet coats on the hearth and seven names on the boat’s manifest. She rowed back through the squall. On the upturned hull sat a boy hugging a concertina. She made him play all the way home so the people on shore could hear them coming.'],
+ Forest:['The smoke ledger','woods','For thirty summers a lookout drew the skyline each morning. A trainee found one spruce missing from the newest drawing and went to investigate. The tree had fallen across a forgotten footbridge. They cleared it together. That bridge is how the schoolchildren reach the berry slopes today.'],
+ Residential:['The long table','town','The builders drew six kitchens around a courtyard. The future tenants came back with a paper strip showing the length of their Sunday table. The courtyard grew by two chairs.'],
+ Commercial:['The five-minute lease','town','The market offered its first stall to a cobbler who needed it for five minutes each morning. By noon a dozen traders had signed the same lease, each in a different color.'],
+ Empty:['The quiet plot','woods','At a survey stake someone left a drawing of the view from the old lookout. On the back a child had written a single request. Leave room for the moon.']
+};
+const mileposts=[
+ ['First tracks','The plow driver found a line of tiny prints on the closed road. He stopped and followed them to a gap in the fence. By noon the last of the goats was back on the ferry.'],
+ ['The blue shovel','Every storm, a blue shovel appeared outside the last house cleared. Nobody owned it. By spring its handle carried the initials of every family on the street.'],
+ ['Thaw','Two crews started clearing opposite ends of the pass in April. In the middle they found a picnic table set with two steaming mugs. The cook had taken the footpath.'],
+ ['Night shift','The baker learned to tell how far the road crew had got by the pitch of the engine. When it dropped to a murmur she slid a tray of rolls into the oven.'],
+ ['A borrowed winter','On the first snowless winter in memory, the road crew lent their tall red markers to the sailing club. That summer every child on the bay learned to tack.'],
+ ['The short cut','The driver kept a map of the shortcuts people made in fresh snow. When spring came, the council paved the most popular one. It led straight to the library.'],
+ ['The lost mitten','One red mitten spent the winter on a milepost. Come April a little girl walked up with its twin, now too small, and left the pair for someone else.'],
+ ['The breakfast stop','An avalanche closed the high road just before dawn. A stranded violinist played for the waiting drivers. The road opened at seven. Nobody left before the encore.'],
+ ['The thaw line','A chalk line showed the limit of the winter plow. Each morning the children moved it a handspan farther up the hill. The driver pretended not to notice.']
+];
+function stories(place){
+ const list=data.tiles.filter(t=>t.kind!=='Empty').concat([{kind:'Lighthouse',id:-1},{kind:'Forest',id:0}]);
+ if(place&&!list.some(t=>t.id===place.id))list.push(place);
+ let idx=Math.max(0,list.findIndex(t=>t.id===place?.id));
+ function show(){
+  const t=list[idx],same=list.filter(v=>v.kind===t.kind),n=same.indexOf(t);
+  let [title,source,story]=bayTales[t.kind]||['','road',''];
+  if(t.kind==='Road'&&n<mileposts.length)[title,story]=mileposts[n];
+  else if(n){
+   const names=['Mira','Ari','Sol','Tess','Jo','Inez','Pip','Liv','Emil','Cleo','Ash','Kit','Anya'];
+   const objects=['a ferry ticket','a hand-drawn chart','a pocket watch','a library card','a compass','a brass whistle','a tin of seeds'];
+   const ending=['The address on its wrapping belonged to a house that had washed away.','A child recognized the initials and ran for her grandfather.','Its owner arrived by the evening ferry, forty years late.','The museum sent a thank-you note and an invitation to tell the whole story.','Under the paper was a photograph of this very spot before the road was laid.'];
+   const who=names[t.id%13],obj=objects[Math.floor((t.id-1)/13)];
+   title=who+' and the '+obj.slice(2);
+   story=who+' found '+obj+' tucked behind the number plate at parcel '+t.id+' while clearing storm debris. '+ending[(t.id+n)%5]
+  }
+  const [label,url]=archives[source];
+  modal('<small>BRACKEN BAY　 /　 FICTION　 ·　 '+(idx+1)+' of '+list.length+'</small><h1 style="margin-top:20px">'+title+'</h1><h2>'+t.kind+(t.id>0?'　 /　 Parcel '+t.id:'')+'</h2><p style="font:20px/1.6 Georgia">'+story+'</p><p>Inspired by <a style="color:#87f3c4" target="_blank" rel="noopener noreferrer" href="'+url+'">'+label+' ↗</a></p><div class="row"><button id="earlier">← Previous</button><button id="later">Next story →</button></div>');
+  by('earlier').onclick=()=>{idx=(idx+list.length-1)%list.length;show()};
+  by('later').onclick=()=>{idx=(idx+1)%list.length;show()}
+ }
+ show()
+}

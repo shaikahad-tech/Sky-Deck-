@@ -85,17 +85,20 @@ function render(){
  p.hidden=!t;
  if(t){
   p.innerHTML='<div class="row"><h2>Parcel '+String(t.id).padStart(2,'0')+'</h2><button aria-label="Close parcel" id="dismiss">×</button></div><strong>'+t.kind+'</strong><small>('+t.q+', '+t.r+')'+(t.buildingId?' · Object '+t.buildingId:'')+'</small><span class="'+(t.connected?'good':'bad')+'">'+(t.connected?'✓ Road connected':'No gateway access')+'</span><p>'+descriptions[t.kind]+'</p>';
+  if(t.kind!=='Empty'){
+   const read=document.createElement('button');read.textContent='Read story ↗';read.onclick=()=>stories(t);p.append(read)
+  }
   by('dismiss').onclick=()=>{selected=0;render()}
  }
  for(let k of tools){let b=by('tool'+k);b.classList.toggle('active',mode===k);b.setAttribute('aria-pressed',String(mode===k))}
- by('hint').textContent=mode==='Inspect'?(deficits.length?'Restore '+deficits[0].name.toLowerCase()+' on a connected parcel':s.homes===24?'Start with Homes on a + parcel, then press Play':'Select a parcel to inspect · Drag to pan · Scroll to zoom'):mode==='Road'?'Extend a road from the west gateway · Esc to inspect':mode==='Remove'?'Click a parcel to clear it · No refund':mode+' · '+descriptions[mode];
+ by('hint').textContent=mode==='Inspect'?(deficits.length?'Restore '+deficits[0].name.toLowerCase()+' on a connected parcel':s.homes===24?'Build Homes beside a road · Zoom in to street level':'Select a parcel to inspect · Drag to pan · Scroll to zoom'):mode==='Road'?'Extend a road from the west gateway · Esc to inspect':mode==='Remove'?'Click a parcel to clear it · No refund':mode+' · '+descriptions[mode];
  const key=JSON.stringify(data.tiles)+selected+mode;
  if(key!==lastMap){scene.render(data.tiles,selected,mode);lastMap=key}
 }
 function modal(html){pause();$('article').innerHTML=html;$('dialog').showModal()}
 by('history').onclick=()=>modal('<h1>Budget ledger</h1><p>Last 12 entries · Opening + receipts − upkeep − build = closing. Next upkeep '+money(data.state.projectedUpkeep)+'.</p><table><tr><th>Day</th><th>Opening</th><th>Receipts</th><th>Upkeep</th><th>Build</th><th>Closing</th></tr>'+data.entries.map(e=>'<tr>'+[e.tick,e.opening,e.receipts,e.upkeep,e.construction,e.closing].map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</table>');
 by('help').onclick=()=>{
- modal('<h1>Bracken Bay</h1><p>Grow a coastal town from 24 to 48 residents. Place <b>Homes</b> beside a connected road, then press Play. When power falls short, add a <b>Power</b> turbine. Each power or water shortage costs 25% of tax receipts. School and clinic shortages stall growth.</p><p>One day per second at 1×. Tax is collected before migration. Above 24%, people leave. Extend the road from the west pier. R and C reserve land for housing and jobs. Red markers mean lost road access.</p><p>Drag to pan, scroll to zoom, 0 on the view control recenters. Use arrows to select, Enter to act, 1–9 and 0 for tools, X to clear, Esc to inspect, Space to play or pause, F for speed and period to step. Tab to reach other controls. Save stores one local slot and a backup. Load replaces the current island.</p><p>Local preview · Original placeholder art. No traffic routing, detailed transit, terrain editing, avatars or mods.</p><button id="reset">Restart island…</button>');
+ modal('<h1>Bracken Bay</h1><p>Grow a coastal town from 24 to 48 residents. Place <b>Homes</b> beside a connected road, then press Play. When power falls short, add a <b>Power</b> turbine. Each power or water shortage costs 25% of tax receipts. School and clinic shortages stall growth.</p><p>One day per second at 1×. Tax is collected before migration. Above 24%, people leave. Extend the road from the west pier. R and C reserve land for housing and jobs. Hover over a parcel to check access.</p><p>Drag to pan, scroll up to descend to street level. Home recenters. Use WASD to walk, Space to follow the road into the forest, E for a story and Esc to return. Use arrows to select, Enter to act, 1–9 and 0 for tools, X to clear, Esc to inspect, Space to play or pause, F for speed and period to step. Tab to reach other controls. Save stores one local slot and a backup. Load replaces the current island.</p><p>Local preview · Original placeholder art. No traffic routing, detailed transit, terrain editing, avatars or mods.</p><button id="reset">Restart island…</button>');
  by('reset').onclick=()=>{if(confirm('Restart this island? Unsaved changes will be lost.')){$('dialog').close();selected=0;mode='Inspect';scene.magnify(0);send('reset')}}
 };
 by('close').onclick=()=>$('dialog').close();

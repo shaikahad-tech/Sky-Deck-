@@ -49,3 +49,17 @@ dialog::backdrop{background:#081d2d80;backdrop-filter:blur(4px)}dialog p{line-he
 #enterForest:hover{background:#174953;color:white}
 #forest.clean .trailTop,#forest.clean .trailHelp{visibility:hidden}
 #forest.clean canvas{cursor:none}
+
+#cityButtons,#walkHUD,#directions{position:absolute;display:flex;gap:8px;align-items:center}
+#cityButtons{top:149px;right:calc(var(--gap) + 60px);flex-direction:column;align-items:end}
+#bayHUD button,#enterForest{background:#102732ee;border:1px solid #bdeae244;padding:12px 17px;color:#b2ffe0;box-shadow:0 5px 20px #071c2733}
+#bayHUD button:hover,#enterForest:hover{background:#265564}
+#walkHUD,#directions,body.street>header,body.street>aside,body.street>footer,body.street>#view,body.street>#selected,body.street>#enterForest,body.street #cityButtons,.cinema #bayHUD{display:none}
+.street #walkHUD,.street #directions{display:flex}
+#walkHUD{left:0;right:0;top:0;padding:3vh 4vw;background:linear-gradient(#041823bb,transparent);text-shadow:0 1px 6px #000}
+#walkHUD div{margin-right:auto}#walkHUD h1{font:34px Georgia;margin:6px 0}#walkHUD small{letter-spacing:3px}
+#directions{bottom:0;width:100%;justify-content:center;padding:34px 0;background:linear-gradient(transparent,#031420db)}
+#bay{cursor:grab}#bay:active{cursor:grabbing}
+
+#tip{position:absolute;pointer-events:none;padding:7px 10px;background:#092834e8;border-radius:8px;color:white;font-size:13px}
+#enterForest{top:94px}

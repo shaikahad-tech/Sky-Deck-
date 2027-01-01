@@ -1,11 +1,19 @@
-# Blackpine Trail
+# Bracken Bay and Blackpine Trail
 
-Run Play.command and click Forest walk, or visit http://127.0.0.1:5273/#forest while the preview is running. Refresh an older city tab to see the button. Use one tab. Entering pauses the simulation in that tab. Esc returns to the paused city.
+Open Play.command and refresh any tab that still shows the old flat map. Use one tab. The main view uses WebGL 2. The previous Canvas 2D map is a fallback.
 
-W/S or up/down move along a 44-unit winding path. Drag to look up or behind. Space toggles walking. R returns to the start. H hides or restores the overlay. The camera follows the trail. The scene is an independent procedural location, not a reconstruction of the city parcels. Footprints and camera state are transient.
+Scroll up over the map or use Street level to descend. Selecting a building first targets its nearest road. Drag to pan overhead or look around on foot. WASD moves, Shift speeds up and Space follows the original central road east into Blackpine. Use R to start again on Lantern Row. Esc returns to the map. H hides the walking overlay. Walking pauses the simulation in this tab. New construction can block the route. Walk around it with WASD. Forest walk starts at the trail entrance.
+
+Read Bay stories from the overview, Read story on a selected structure, or E near a building or in the woods. These are fictional scenes, each with a link to background reading. The current layout has 17 authored entries. Repeated building types beyond that use short procedural variants. The journal is local. Source pages open only when chosen.
+
+Buildings are procedural exteriors on the live parcel graph. Trees and props are decorative. Walking checks building footprints and coastline, without interiors or detailed object collision. Central sidewalks and crossings are custom to Lantern Row. Other road edges are generated from connected neighbors. The rain and wet tracks have no budget effects. Current runtime is the local WebGL preview. No Unity verification.
+
+## Rendering
 
 The renderer in Preview/map.js requires WebGL 2. It builds instanced tree meshes with alpha-tested boughs, rocks, grass and lanterns. Procedural texture channels feed a microfacet shader for bark, mud, wet stone, leather straps and brass, with packed soil and bark normals. A generated RGBM high dynamic range panorama supplies sky and environment reflections. Clouds are baked at scene initialization. Lighting uses a filtered directional shadow map, screen-space depth occlusion and emissive lanterns with local lights. Lanterns do not cast separate shadow maps.
 
-The trail water pass samples a half-resolution mirrored camera on a flat plane. Rain rings, instanced rain streaks, splash points and temporary wet tracks are visual effects without fluid simulation. Fog uses 14 samples per ray. Motion blur uses camera reprojection and is disabled by reduced motion. Tone mapping, grain and color grading apply to this view. The city overview retains its original 2D rendering.
+The trail water pass samples a half-resolution mirrored camera on a flat plane. Rain rings, instanced rain streaks, splash points and temporary wet tracks are visual effects without fluid simulation. Fog uses 14 samples per ray. Motion blur uses camera reprojection and is disabled by reduced motion. Tone mapping, grain and color grading apply to this view.
 
-On Apple M5 in headless Chrome at 1440×900 the final 100 animation callbacks during walking measured a 16.6 ms median interval and 17.3 ms at the 95th percentile. This measures browser cadence, not GPU time. Checked direct entry, camera pitch, hidden controls, walking, exit, re-entry and resize to 1280×720. WebGL reported no error. City tile and economy snapshots matched before and after. JavaScript syntax and whitespace checks passed. No Unity build or other device tests.
+## City checks
+
+Browser walkthrough at 1440×900 on Apple M5. Counted 17 distinct titles, zoomed from the overhead map, opened a local story, followed Lantern Row to Blackpine, then returned to the day 19 city. Economy snapshot matched and WebGL reported no error. Verified roof selection. A fixture intercepted place and remove requests on parcel 36 to exercise geometry rebuilds without editing the live city. The initial fixture incorrectly treated Remove as a building. A corrected fixture using the command action passed. These renderer checks did not exercise live construction charges or native Unity.
