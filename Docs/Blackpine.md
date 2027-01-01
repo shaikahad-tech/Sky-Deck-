@@ -17,3 +17,13 @@ The trail water pass samples a half-resolution mirrored camera on a flat plane. 
 ## City checks
 
 Browser walkthrough at 1440×900 on Apple M5. Counted 17 distinct titles, zoomed from the overhead map, opened a local story, followed Lantern Row to Blackpine, then returned to the day 19 city. Economy snapshot matched and WebGL reported no error. Verified roof selection. A fixture intercepted place and remove requests on parcel 36 to exercise geometry rebuilds without editing the live city. The initial fixture incorrectly treated Remove as a building. A corrected fixture using the command action passed. These renderer checks did not exercise live construction charges or native Unity.
+
+## Autumn sun shower
+
+The local preview generates four sets of tree geometry and varies rotation, width, trunk lean, branching and color per instance. A visual autumn transition advances over roughly 140 seconds from opening the preview. This is independent of simulation days. The trail includes instanced ferns, moss materials, falling and settled leaves, old flagstones, raised steps, puddle reflections, drifting light shafts and occasional soft lightning illumination. Reduced motion suppresses the lightning pulse.
+
+A seeded erosion pass releases 8,400 droplets on a 12.5 cm grid along the trail. Sediment transport modifies the surface at initialization. The shader reads the resulting flow map to animate wet channels. There is no continuous soil loss, flooding or persistent weather state.
+
+Birds, butterflies and rabbits have procedural movement, without AI or collision. Nature sounds is opt-in and synthesizes rain and bird calls. It switches off on returning to the map or hiding the tab. H toggles the controls. Space starts and stops the walk.
+
+In the 1440 by 900 headless Chrome sample the forest rendered with a median animation callback interval of 18.6 ms and p95 of 24.4 ms over 60 intervals. The first staircase walkthrough, sound button state, exit, and unchanged city and parcel snapshots were checked. No WebGL error was reported. Audio quality was not evaluated by listening.

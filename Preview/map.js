@@ -302,6 +302,24 @@ function blackpine(canvas){
   twig(x,y,x+7,134+26*sin((x+7)*.009),5,84)
  }
  texture(1,512,256);gl.texImage2D(T,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,sprig);mip();
+ // A spray of deciduous leaves. Different branch layouts share this cutout.
+ pen.clearRect(0,0,512,256);
+ const treeSeed=seed;
+ for(let j=0;j<24;j++){
+  const x=12+18*j,y=125+sin(j*.2)*20,dx=40+random()*60,dy=(j%2?1:-1)*(100-j*2);
+  twig(x,y,x+dx,y+dy,3,84);
+  for(let k=0;k<27;k++){
+   const f=random(),u=x+dx*f+random()*53-23,v=y+dy*f+random()*59-29;
+   const c=85+Math.floor(170*random());
+   pen.save();pen.translate(u,v);pen.rotate(random()*5);pen.scale(.65+random()*.8,.8+random()*.6);
+   pen.fillStyle='rgb('+c+','+c+','+c+')';pen.beginPath();pen.moveTo(-11,0);
+   for(const pt of [[-4,-4],[-5,-8],[1,-5],[4,-9],[6,-3],[14,0],[5,4],[4,8],[0,5],[-5,8],[-4,3]])pen.lineTo(...pt);
+   pen.fill();pen.restore()
+  }
+  twig(x-12,y,x+20,y+2,6,78)
+ }
+ seed=treeSeed;
+ texture(9,512,256);gl.texImage2D(T,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,sprig);mip();
  // Tangent-space normals: broad soil grain in RG and narrow bark ridges in BA.
  const normals=new Uint8Array(bytes.length);
  for(let i=0;i<bytes.length;i+=4){
@@ -313,13 +331,26 @@ function blackpine(canvas){
  }
  texture(8,size,size,false,true);gl.texSubImage2D(T,0,0,0,size,size,gl.RGBA,gl.UNSIGNED_BYTE,normals);mip();
  const common=`
-uniform sampler2D tex,needles,env,shade,frame,depthMap,mirrorMap,normalMap;
+uniform sampler2D tex,needles,env,shade,frame,depthMap,mirrorMap,normalMap,leaves,drainMap;
+uniform float time,fall,flash;
+const vec3 sun=vec3(-.478,.443,.758);
+vec3 autumn(float id,float offset){
+ float a=clamp(.15+.8*fall+.66*(id-.5)+offset,0.,1.);
+ vec3 c=mix(vec3(.053,.20,.041),vec3(.96,.56,.032),smoothstep(.0,.48,a));
+ c=mix(c,vec3(.95,.173,.018),smoothstep(.46,.76,a));
+ return mix(c,vec3(.49,.023,.009),smoothstep(.74,1.,a));
+}
+float flecks(vec3 p){
+ vec2 q=p.xz-sun.xz*p.y/sun.y;
+ q.x+=.13*sin(q.y*1.3+time*.75);
+ return smoothstep(.38,.63,textureLod(tex,q*.044,0.).g+.075*sin(q.x*2.8+time*.3));
+}
 uniform vec2 resolution;
 uniform bool mirrored;
-uniform float time,aspect,yaw,pitch,storm;
+uniform float aspect,yaw,pitch,storm;
 uniform vec3 eye;
 uniform vec3 lights[10];
-const vec3 sun=vec3(-.478,.443,.758);
+
 const vec3 amber=vec3(1.,.39,.084);
 float noise3(vec3 p){
  vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
@@ -377,17 +408,54 @@ vec4 packHDR(vec3 c){
  layout(location=1) in vec3 normal;
  layout(location=2) in vec3 data;
  layout(location=3) in vec4 instance;
- out vec3 P,N;out vec2 st;flat out int material;
+ out vec3 P,N;out vec2 st;flat out int material;flat out float variety;
  uniform bool shadow;
  void main(){
  P=position*instance.w+instance.xyz;N=normal;st=data.xy;material=int(data.z+.5);
+ variety=fract(sin(dot(instance.xz,vec2(31.74,71.85)))*3141.72);
+ if(material==1||material==2||material==21||material==24){
+  float a=variety*6.28318;
+  vec2 r=rot(a)*position.xz;
+  float branch=sin(a*13.+position.y*.72);
+  r*=.82+.5*fract(a*3.37);
+  if(material==2||material==24)r*=1.18+.26*branch;
+  P.xz=instance.xz+instance.w*(r+vec2(.071*cos(a*4.),.055*sin(a*6.))*max(0.,position.y));
+  N.xz=rot(a)*normal.xz;
+ }
+ // Wing hinges, individual flight paths and a short double hop.
+ if(material>=30&&material<=39){
+  float phase=variety*6.283;
+  vec3 local=position*instance.w;
+  if(material<=32){
+   float t=mod(time+phase,10.);
+   float hop=sin(3.14159*clamp((t-3.)*2.,0.,1.))+sin(3.14159*clamp((t-3.6)*2.,0.,1.));
+   local.y+=.146*hop+.006*sin(4.*time+phase);
+   local.xz=rot(.47*sin(time*.85+phase)-.37)*local.xz;
+   local.x+=.098*sin(time*1.21+phase);
+   if(position.y>.4)local.x+=.02*sin(7.*time+phase);
+  }else if(material<=35){
+   float t=time*.82+phase;
+   if(material!=33)local.xy=rot(sign(local.x)*(.31+.97*sin(time*29.+phase)))*local.xy;
+   local+=vec3(.47*sin(t*1.21),.32*sin(2.22*t)+.063*cos(6.*t),.62*cos(t));
+  }else if(material<=38){
+   float t=time*.57+phase;
+   if(material==37)local.xy=rot(sign(local.x)*(.15+.69*sin(time*18.+phase)))*local.xy;
+   local.xz=rot(3.14159+t)*local.xz;
+   local+=vec3(3.6*cos(t),.51*sin(t*2.)+.13*sin(time*6.+phase),3.6*sin(t));
+  }else{
+   local.xz=rot(time*1.8+phase)*local.xz;
+   local+=vec3(sin(time+phase),mod(phase-time*.46,6.),.45*cos(time*.86+phase));
+  }
+  P=instance.xyz+local;
+ }
+ if(material==27)P.xz=instance.xz+rot(variety*6.283)*position.xz*instance.w;
  if(shadow){gl_Position=vec4(shadowPos(P),1.);return;}
  vec3 p=P-eye;p.xz=rot(yaw)*p.xz;p.yz=rot(pitch)*p.yz;
  gl_Position=vec4(p.x*1.56/aspect,p.y*1.56,p.z*1.002-1.0,p.z);
  }`;
- const vary=`in vec3 P,N;in vec2 st;flat in int material;
- float leaf(){return texture(needles,st).a;}`;
- const shadowPass=program(vert,common+vary+`void main(){if(material==2&&leaf()<.39)discard;}`);
+ const vary=`in vec3 P,N;in vec2 st;flat in int material;flat in float variety;
+ float leaf(){return material==24?texture(leaves,st).a:texture(needles,st).a;}`;
+ const shadowPass=program(vert,common+vary+`void main(){if(material>=30)discard;if((material==2||material==24)&&leaf()<.39)discard;}`);
 
  const solid=program(vert,common+vary+`
  uniform vec2 selectedPos;uniform float planning;uniform vec4 steps[20];
@@ -402,7 +470,7 @@ vec4 packHDR(vec3 c){
  void main(){
  int m=material;
  if(mirrored&&P.y<.1)discard;
- if(m==2&&leaf()<.39)discard;
+ if((m==2||m==24)&&leaf()<.39)discard;
  vec3 n=normalize(N),v=normalize(eye-P);
  if(dot(n,v)<0.)n=-n;
  vec2 uv=(m==0||m>=16)?P.xz*.29:st;
@@ -423,7 +491,10 @@ vec4 packHDR(vec3 c){
  }
  base=mix(vec3(.21,.106,.051),vec3(.046,.094,.034),smoothstep(1.,1.65,edge))*(.22+t.b*1.25)*(.56+detail.b);
  base*=1.-.62*boot;
- wet=max(.82*boot,puddle)*storm;
+ vec2 terrainUV=((P.xz+vec2(8.,0.))*8.+.5)/vec2(129.,513.);
+ float channel=texture(drainMap,terrainUV).r;
+ float trickle=.55+.45*sin(time*4.3+length(vec2(P.x-trail(P.z),P.y))*18.+3.*t.g);
+ wet=max(max(.82*boot,puddle),smoothstep(.31,.79,channel)*(.71+.29*trickle))*storm;
  rough=mix(.52,.16,wet);
  h=(t.b+.45*detail.b+.17*detail.r)*(1.-wet)*.31;
  vec2 cell=P.xz*3.,q=fract(cell)-.5;
@@ -432,12 +503,17 @@ vec4 packHDR(vec3 c){
  }else if(m==1){
  h=t.a*.65+t.b*.24;rough=.61-.2*storm;
  base=mix(vec3(.024,.012,.009),vec3(.27,.16,.086),smoothstep(.22,.85,h))*(.47+t.g);
- base=mix(base,vec3(.067,.105,.032),smoothstep(.59,.75,t.g));
+ float moss=texture(tex,vec2(P.x+P.z,P.y)*.21).g+.18*detail.b+.118*(1.-smoothstep(.1,2.2,P.y));
+ base=mix(base,vec3(.061,.147,.024)*(.46+detail.b),smoothstep(.58,.79,moss));
+ }else if(m==24){
+ base=autumn(variety,.11*sin(P.y*1.8)+.1*(detail.g-.5))*(.28+.6*texture(leaves,st).r);
+ h=0.;rough=.53;
  }else if(m==2||m==3){
  base=(m==2?vec3(.039,.128,.077)*texture(needles,st).r:vec3(.11,.225,.053))*(.55+t.g);
- rough=.5;h=0.;
+ if(m==2)base=mix(base,autumn(variety,-.26),.32+.49*fall);rough=.5;h=0.;
  }else if(m==4){
  base=vec3(.135,.146,.136)*(.24+t.b);h=t.b*.34;rough=.36;
+ if(P.z>=0.)base=mix(base,vec3(.102,.216,.034)*(.32+detail.b),smoothstep(.43,.69,t.g+.18*n.y));
  }else if(m==5){
  // Cracked leather with polished edges and saddle stitching
  float seam=abs(fract(st.y*4.)-.5);
@@ -452,8 +528,36 @@ vec4 packHDR(vec3 c){
  else if(m>=16){
   h=.016*t.b;
   base=(m==17?vec3(.1,.46,.24):vec3(.072,.19,.094))*(.4+t.g+t.b*.35);
+  if(m>=30){
+   h=0.;
+   if(m==30)base=mix(vec3(.17,.069,.022),vec3(.53,.34,.19),variety)*(.78+.45*detail.r);
+   if(m==31)base=vec3(.89,.74,.54);
+   if(m==32||m==33)base=vec3(.004,.003,.002);
+   if(m==34||m==35){
+    base=mix(vec3(1.,.34,.008),vec3(.1,.57,.94),step(.5,variety));
+    if(st.y>.76||st.x<.08||st.x>.91)base=vec3(.029,.012,.008);
+    if(st.y>.78&&fract(st.x*5.)>.72)base=vec3(.96,.88,.57);
+    base*=1.65;
+   }
+   if(m==36)base=vec3(.053,.078,.108);
+   if(m==37)base=vec3(.012,.029,.048);
+   if(m==38)base=vec3(.98,.22,.017);
+   if(m==39)base=autumn(variety,.18);
+  }
+  if(m==25){
+   vec2 rock=P.xz*vec2(2.6,1.1)+.18*detail.gb;
+   float split=abs(fract(rock.x+rock.y*.6+.13*t.b)-.5);
+   float stain=smoothstep(.5,.72,t.g+detail.b*.18);
+   base=mix(vec3(.26,.242,.20)*(.47+detail.b),vec3(.084,.17,.031),stain);
+   if(split<.024&&t.g<.56)base*=.14;
+   float fissure=abs(fract(P.x*1.16+P.z*.27+.088*t.g+.036*detail.g)-.5);
+   base*=.12+.88*smoothstep(.003,.018,fissure);
+   rough=.34;h=.13*t.b+.048*detail.r;
+  }
+  if(m==26)base=mix(vec3(.036,.173,.022),vec3(.21,.396,.035),variety)*(.74+.31*st.y);
+  if(m==27)base=autumn(variety,.16)*(.45+.31*st.y);
   if(m==23)base=mix(vec3(.12,.22,.042),vec3(.69,.48,.1),smoothstep(9.,24.,P.x))*(.36+t.g);
-  if(m==21)base=vec3(.026,.126,.075)*(.46+t.g);
+  if(m==21)base=mix(vec3(.026,.126,.075),autumn(variety,-.29),.19+.39*fall)*(.46+t.g);
   if(m==22){
    float fieldNoise=texture(tex,P.xz*.012).g;
    float grain=.48*t.g+.32*t.b+.2*detail.b;
@@ -497,7 +601,11 @@ vec4 packHDR(vec3 c){
  vec3 ref=reflect(-v,n);
  float fresnel=.045+.955*pow(1.-max(0.,dot(n,v)),5.);
  float vis=softShadow(P+n*.027);
+ float woods=smoothstep(-5.,2.,P.z);
+ float dap=woods*flecks(P);
  vec3 light=base*vec3(.32,.48,.59)*(.6+.39*n.y);
+ light+=base*woods*(vec3(.37,.21,.063)+vec3(1.56,1.,.41)*dap*(.24+.76*vis))+vec3(.37,.58,.97)*base*flash;
+ if(m==2||m==24)light+=base*(.26+.33*dap);
  light+=vis*brdf(n,v,sun,rough,base,metal)*vec3(3.7,3.4,2.85);
  light+=sky(ref)*fresnel*(1.-rough)*(.14+.69*wet+.27*metal);
  for(int i=0;i<10;i++){
@@ -616,6 +724,13 @@ vec4 packHDR(vec3 c){
  float density=(.011+.061*low*smoothstep(.26,.84,cloud))*(1.-smoothstep(8.,26.,p.y));
  density*=mix(1.,.068,smoothstep(3.,40.,eye.y));float loss=1.-exp(-density*dist/14.);
  vec3 tint=vec3(.175,.30,.385)+visibility(p)*vec3(.31,.295,.23)*(.58+phase*2.);
+ float woods=smoothstep(-4.,2.,p.z);
+ float shafts=woods*flecks(p)*(.28+.72*visibility(p));
+ vec2 shaftUV=p.xz-sun.xz*p.y/sun.y;
+ float band=abs(fract((shaftUV.x+.41*shaftUV.y+sin(time*.31)*.07)*.31)-.5);
+ float beam=(1.-smoothstep(.018,.123,band))*smoothstep(.0,1.8,p.y)*(1.-smoothstep(4.,9.,p.y));
+ tint+=vec3(1.,.76,.37)*woods*beam*3.1*(.47+.53*cloud);
+ tint+=vec3(1.,.64,.21)*shafts*(.65+phase*3.2)+flash*vec3(.6,.85,1.4)*woods;
  int nearest=int(clamp(floor((p.z-.25)/5.4),0.,9.));
  vec3 delta=lights[nearest]-p;
  tint+=amber*.87/(.27+dot(delta,delta));
@@ -633,7 +748,7 @@ vec4 packHDR(vec3 c){
  rgb=mix(vec3(dot(rgb,vec3(.22,.71,.07))),rgb,1.12);
  color=vec4(rgb+vec3(.003,.015,.023)+(jitter-.5)/190.,1.);
  }`);
- const samplers=['tex','needles','env','shade','frame','depthMap','mirrorMap','unused','normalMap'];
+ const samplers=['tex','needles','env','shade','frame','depthMap','mirrorMap','unused','normalMap','leaves','drainMap'];
  for(let p of [post,solid,skyPass,shadowPass]){
   use(p);samplers.forEach((n,i)=>gl.uniform1i(loc(n),i))
  }
@@ -660,16 +775,16 @@ vec4 packHDR(vec3 c){
    face(pt(j,r,y),pt(j+1,r,y),pt(j+1,R,y+h),pt(j,R,y+h),[cos(a),(r-R)/h,sin(a)],m,m===5?1:.33,m===5?1:h*.42)
   }
  }
- function pine(lod){
+ function pine(lod,type=2){
   tube(0,-.4,0,15,.37,.046,1,10);
   tube(0,-.24,0,1.35,.56,.34,1);
   for(let j=0;j<lod;j++){
-   let f=j/lod,y=3.4+13.4*f+random()*.37,a=j*2.401;
-   const r=(1-f*.81)*(.96+random()*1.52),w=.28+r*.27;
+   let f=j/lod,y=(type===24?4.9:4.4)+13.4*f+random()*.37,a=j*2.401;
+   const r=(1-f*.81)*(.96+random()*1.52)*(type===24?1.04:1),w=.28+r*.27;
    const p=(u,h,v)=>[cos(a)*u-sin(a)*v,h,sin(a)*u+cos(a)*v];
    for(let k=0;k<2;k++){
     let b=k?w:0,d=k?0:w,end=y+r*(.64*f-.33);
-    face(p(0,y-d,-b),p(r,end-d,-b),p(r,end+d,b),p(0,y+d,b),[sin(a)*.5,.83,cos(a)*.5],2)
+    face(p(0,y-d,-b),p(r,end-d,-b),p(r,end+d,b),p(0,y+d,b),[sin(a)*.5,.83,cos(a)*.5],type)
    }
   }
  }
@@ -680,13 +795,50 @@ vec4 packHDR(vec3 c){
  function shoreline(X){
   return -147+9*sin(X*.079)+4*cos(X*.195)+2*sin(X*.37)+.44*Math.max(0,X-10)
  }
+ // A deterministic droplet pass cuts and deposits soil on a 12.5 cm lattice.
+ const cols=129, rows=513, soil=new Float32Array(cols*rows), flow=new Float32Array(cols*rows);
+ const footRise=Z=>.78*blend(6.8,10.6,Z)*blend(18,12,Z)+.62*blend(26,30,Z)*blend(39,32,Z);
+ const savedSeed=seed;
+ for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+  const X=i/8-8,Z=j/8,d=Math.abs(X-trail(Z));
+  soil[j*cols+i]=.065*d+.032*sin(X*3+Z)+.018*sin(Z*2.4-X*5)+.02*random()+footRise(Z)
+ }
+ for(let drop=0;drop<8400;drop++){
+  let pos=1+Math.floor(random()*(cols-2))+cols*(1+Math.floor(random()*(rows-2))),load=0;
+  for(let step=0;step<50;step++){
+   if(pos<cols||pos>=soil.length-cols||pos%cols===0||pos%cols===cols-1)break;
+   let next=pos;
+   for(let off of [-1,1,-cols,cols,cols+1,cols-1,1-cols,-1-cols])if(soil[pos+off]<soil[next])next=pos+off;
+   flow[pos]++;
+   if(next===pos){soil[pos]+=load;break}
+   const capacity=(soil[pos]-soil[next])*.5*(1-step/50);
+   const delta=(capacity-load)*.32;
+   soil[pos]-=delta;load+=delta;pos=next
+  }
+ }
+ seed=savedSeed;
+ // Mirror the flow accumulation on the GPU so moving wet highlights follow the gullies.
+ const runoff=new Uint8Array(cols*rows*4);
+ for(let i=0;i<flow.length;i++)runoff[4*i]=Math.min(255,68*Math.log1p(flow[i]));
+ texture(10,cols,rows);
+ gl.texSubImage2D(T,0,0,0,cols,rows,gl.RGBA,gl.UNSIGNED_BYTE,runoff);
+ function drainage(X,Z){
+  if(Math.abs(X)>=8||Z<=0||Z>=64)return 0;
+  let i=(X+8)*8,j=Z*8,k=Math.floor(j)*cols+Math.floor(i);
+  i%=1;j%=1;
+  const value=p=>soil[p]-.018*Math.min(3,Math.log1p(flow[p])*.72);
+  let level=(value(k)*(1-i)+value(k+1)*i)*(1-j)+(value(k+cols)*(1-i)+value(k+cols+1)*i)*j;
+  const d=Math.abs(X-trail(Z));
+  const pool=1-blend(.72,1.19,Math.hypot((X-trail(Z)+.14)*.76,(Z-4.35)*.39));
+  return blend(8,5,Math.abs(X))*blend(64,59,Z)*blend(0,1,Z)*((1-pool)*Math.max(-.013,level-.05*d)-pool*.028)
+ }
  function landHeight(X,Z){
   const surf=Z-shoreline(X);
   const coast=blend(10,-8,surf);
   const edge=Math.max(Math.abs(X)-59,Math.abs(Z+66)+Math.abs(X)*.577-69);
   const ridge=blend(1,72,edge)*blend(13,65,Math.abs(X)+Math.max(0,Z-55))*blend(4,50,surf);
   const waves=sin(.062*X+.031*Z)*cos(.053*Z)+.46*cos(.147*X-.097*Z)+.18*sin(.321*X+.171*Z);
-  return -.025+ridge*(15+7*waves)+blend(1,16,edge)*blend(5,21,Math.abs(X))*(.62+.4*waves)-coast*(2.3+.45*waves)
+  return -.025+drainage(X,Z)+ridge*(15+7*waves)+blend(1,16,edge)*blend(5,21,Math.abs(X))*(.62+.4*waves)-coast*(2.3+.45*waves)
  }
  function district(X,Z){
   if(Z<-105+.38*Math.abs(X))return 'West Landing';
@@ -702,7 +854,11 @@ vec4 packHDR(vec3 c){
   let near=Math.abs(x)<13&&z<44;
   trees[near?0:1].push(x,landHeight(x,z),z,.49+random()*.98)
  }
- for(let i=0;i<2;i++){pine(i?32:105);mesh(trees[i])}
+ for(let i=0;i<2;i++){
+  const batches=[[],[],[],[]];
+  for(let j=0;j<trees[i].length;j+=4)batches[(j/4)%4].push(...trees[i].slice(j,j+4));
+  for(let j=0;j<4;j++){pine(i?32:86+j*6,j===0?2:24);mesh(batches[j])}
+ }
  for(let j=0;j<3200;j++){
   let z=random()*57-4,x=trail(z)+(random()<.5?-1:1)*(1.05+random()**2*10);
   grass.push(x,landHeight(x,z)-.025,z,.24+random()*.95);
@@ -731,7 +887,7 @@ vec4 packHDR(vec3 c){
  const lights=[],poles=[];
  for(let i=0;i<10;i++){
   let z=2.95+i*5.4,x=trail(z)+(i%2?-1:1)*1.62;
-  poles.push(x,0,z,1);lights.push(x,1.29,z)
+  const y=landHeight(x,z);poles.push(x,y,z,1);lights.push(x,y+1.29,z)
  }
  tube(0,-.12,0,.92,.104,.086,1);
  tube(0,.27,0,.63,.108,.108,5,8);
@@ -742,12 +898,122 @@ vec4 packHDR(vec3 c){
  tube(0,1.49,0,.185,.232,.04,6);tube(0,1.66,0,.069,.042,.001,6);mesh(poles);
  const point=(u,v)=>[u,landHeight(u,v),v];
  for(let X=-246;X<246;X+=2)for(let Z=-208;Z<220;Z+=2){
+  if(X>=-8&&X<8&&Z>=0&&Z<64)continue;
   let a=point(X,Z),b=point(X+2,Z),c=point(X+2,Z+2),d=point(X,Z+2);
   const n=[(a[1]+d[1]-b[1]-c[1])*.25,1,(a[1]+b[1]-c[1]-d[1])*.25];
   face(a,b,c,d,n,22)
  }
+ for(let Z=0;Z<64;Z+=.125)for(let X=-8;X<8;X+=.125){
+  const a=point(X,Z),b=point(X+.125,Z),c=point(X+.125,Z+.125),d=point(X,Z+.125);
+  face(a,b,c,d,[(a[1]+d[1]-b[1]-c[1])*4,1,(a[1]+b[1]-c[1]-d[1])*4],22)
+ }
  face([-400,-1.13,-400],[400,-1.13,-400],[400,-1.13,400],[-400,-1.13,400],[0,1,0],20);
  mesh([0,0,0,1]);
+ // Irregular flagstones, cracked treads and a worn gap at each pool.
+ const stonesOnPath=[];
+ for(let i=0;i<110;i++){
+  const Z=.5+i*.55,X=trail(Z);
+  const stair=Z>6.6&&Z<11||Z>26&&Z<30.5;
+  if(Z>2&&Z<6||Z>18&&Z<21||Z>39&&Z<42)continue;
+  const count=stair?2:3;
+  for(let j=0;j<count;j++){
+   if(!stair&&random()<.14)continue;
+   let u=X+(j-(count-1)*.5)*(1.98/count),v=Z+(random()-.5)*.054;
+   let y=Math.max(landHeight(u,v)+.041,footRise(Z)+(stair?.075:.02))+.013*random();
+   let w=.96/count-.017,d=.254;
+   const corners=[[-w+.06,-d],[w-.09,-d],[w,-d+.075],[w,d-.07],[w-.057,d],[-w+.04,d],[-w,d-.085],[-w,-d+.09]].map(([a,b])=>[u+a+.027*random(),y,v+b+.018*random()]);
+   for(let k=0;k<8;k++){
+    let a=corners[k],b=corners[(k+1)%8];
+    face(a,b,[u,y,v],[u,y,v],[0,1,0],25);
+    face(a,b,[b[0],y-.33,b[2]],[a[0],y-.33,a[2]],[b[2]-a[2],0,a[0]-b[0]],25)
+   }
+   stonesOnPath.push([u,v,w,d,y])
+  }
+ }
+ mesh([0,0,0,1]);
+ function footing(X,Z){
+  let y=landHeight(X,Z);
+  if(Z<=0)return y;
+  for(const [u,v,w,d,t] of stonesOnPath)if(Math.abs(u-X)<w+.01&&Math.abs(v-Z)<d+.01)return Math.max(t,y);
+  return y
+ }
+ // Paired pinnae along an arched frond.
+ const ferns=[];
+ for(let j=0;j<480;j++){
+  const Z=random()*59,X=trail(Z)+(j%2?1:-1)*(1.21+random()**2*4.4);
+  ferns.push(X,landHeight(X,Z)-.025,Z,.44+random()*.8)
+ }
+ for(let f=0;f<9;f++){
+  const a=f*2.4,r=.54+.34*random(),h=.46+.32*random();
+  const pt=(t,b)=>[r*t*cos(a)+b*sin(a),h*(1.72*t-t*t*1.29),r*t*sin(a)-b*cos(a)];
+  for(let j=0;j<12;j++){
+   const t=j/12;
+   face(pt(t,-.009),pt(t,.009),pt(t+.09,.009),pt(t+.09,-.009),[0,1,0],26);
+   for(const side of [-1,1]){
+    let span=side*(.021+.093*sin(t*3.27));
+    face(pt(t,0),pt(t+.055,0),pt(t+.12,span),pt(t+.05,.8*span),[.15,.95,.24],26)
+   }
+  }
+ }
+ mesh(ferns);
+ const fallen=[];
+ for(let i=0;i<19000;i++){
+  let Z=random()*63,X=trail(Z)+(random()-.5)*10;
+  if(Math.abs(X-trail(Z))<1.04&&(random()<.79||Z>2&&Z<6))continue;
+  fallen.push(X,footing(X,Z)+.011+random()*.016,Z,.58+random()*1.24)
+ }
+ for(let k=-1;k<=1;k+=2){
+  face([0,0,-.09],[k*.037,.008,-.034],[k*.05,.003,.028],[0,.013,.101],[0,1,0],27);
+  face([0,0,-.09],[0,.013,.101],[k*.056,.006,-.022],[k*.027,.005,-.048],[0,1,0],27)
+ }
+ mesh(fallen);
+ // Small original animal meshes. The body parts use their own material IDs.
+ function ovalBody(x,y,z,w,h,d,m,lean=0){
+  const p=(a,b)=>[x+w*cos(a)*cos(b)+lean*sin(b),y+h*sin(b),z+d*sin(a)*cos(b)];
+  for(let i=0;i<10;i++)for(let j=0;j<6;j++){
+   const u=i*tau/10,v=(j/6-.5)*PI,U=u+tau/10,V=v+PI/6;
+   face(p(u,v),p(U,v),p(U,V),p(u,V),[cos(u+.31)*cos(v+.26),sin(v+.26),sin(u+.31)*cos(v+.26)],m)
+  }
+ }
+ ovalBody(0,.176,.04,.148,.164,.23,30);
+ ovalBody(0,.3,-.126,.116,.117,.124,30);
+ ovalBody(0,.26,-.225,.067,.047,.054,31);
+ ovalBody(0,.28,-.276,.018,.014,.011,32);
+ ovalBody(0,.166,.263,.055,.056,.057,31);
+ for(const side of [-1,1]){
+  ovalBody(side*.072,.46,-.105,.039,.153,.031,30,side*.034);
+  ovalBody(side*.072,.465,-.134,.021,.119,.011,31,side*.034);
+  ovalBody(side*.072,.321,-.222,.015,.017,.014,32);
+  ovalBody(side*.073,.048,-.103,.043,.046,.088,31);
+  ovalBody(side*.12,.116,.078,.073,.106,.123,30)
+ }
+ const rabbits=[];
+ for(const [Z,offset] of [[3.72,-1.07],[7.75,.87],[14,-.79],[23,1.16],[32,-1],[45,.82]]){
+  let X=trail(Z)+offset;rabbits.push(X,footing(X,Z)+.022,Z,1.04+random()*.22)
+ }
+ mesh(rabbits);
+ ovalBody(0,0,0,.012,.015,.068,33);
+ for(let side of [-1,1]){
+  face([0,0,-.045],[0,0,.025],[side*.102,0,.02],[side*.126,.012,-.108],[0,1,0],34);
+  face([0,0,.014],[0,0,.072],[side*.069,.01,.103],[side*.095,0,.014],[0,1,0],35)
+ }
+ const flies=[];
+ for(let i=0;i<51;i++){
+  let Z=2.6+random()*49;
+  flies.push(trail(Z)+(i%2?1:-1)*(.63+random()*1.52),.78+random()*1.13+footRise(Z),Z,.58+random()*.45)
+ }
+ mesh(flies);
+ ovalBody(0,0,0,.09,.096,.204,36);
+ ovalBody(0,.047,-.133,.084,.086,.095,36);
+ ovalBody(0,-.022,-.103,.074,.071,.088,38);
+ ovalBody(0,.042,-.23,.023,.019,.052,38);
+ for(let side of [-1,1])face([side*.046,0,-.104],[side*.041,0,.121],[side*.29,.005,.17],[side*.475,.047,.014],[0,1,0],37);
+ face([-.035,.01,.12],[.035,.01,.12],[.086,.047,.31],[-.086,.047,.31],[0,1,0],37);
+ mesh([1.24,2.67,7,1,.27,2.78,9,1,-.64,3.1,13,.87,1,2.51,25,1,-2,2.82,36,.94,0,2.6,43,1]);
+ face([0,0,-.079],[-.038,.005,.005],[0,.03,.09],[.04,.033,0],[0,1,0],39);
+ const drifting=[];
+ for(let i=0;i<176;i++)drifting.push(random()*13-6.5,.13,random()*55,.6+random()*.84);
+ mesh(drifting);
  const fixed=groups.length,cityLamps=[],walls=[];
  const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
  const captions=[[-42,-70],[41,-68],[-24,-125],[6,14]].map(([X,Z])=>{
@@ -975,7 +1241,7 @@ vec4 packHDR(vec3 c){
   }
   const yaw=look+Math.atan2(sin(-PI/2-look),cos(-PI/2-look))*Math.min(1,level*1.4);
   const angle=tilt+(-1.19-tilt)*Math.min(1,Math.pow(level,.59));
-  const height=1.68+level*level*142+landHeight(x,z)*(1-level);
+  const height=1.68+level*level*142+Math.max(landHeight(x,z),z>0?footRise(z)+.058:-.025)*(1-level);
   const backDistance=(height-1.68)*.4;
   const travel=blend(.12,1,level);
   const cx=x+(panX-x)*travel,cz=z+(panZ-z)*travel;
@@ -1005,6 +1271,8 @@ vec4 packHDR(vec3 c){
   previous??=camera;
   for(let p of [solid,splash,post,rain]){
    use(p);gl.uniform1f(loc('time'),clock);gl.uniform1f(loc('storm'),1);
+   gl.uniform1f(loc('fall'),Math.min(1,.44+clock*.004));
+   gl.uniform1f(loc('flash'),reducedMotion.matches?0:Math.exp(-(((clock%21)-15)**2)/.087));
    gl.uniform1f(loc('aspect'),w/h);gl.uniform1f(loc('yaw'),yaw);gl.uniform1f(loc('pitch'),angle);
    const height=camera[1];
    gl.uniform2f(loc('resolution'),w,h);
@@ -1142,10 +1410,52 @@ vec4 packHDR(vec3 c){
  if(location.hash)queue.then(route);
  token=requestAnimationFrame(tick)
 }
+// Optional synthesized ambience. No media files, permissions or network requests.
+function wildlifeSounds(button){
+ let ctx,master,timer,enabled=false;
+ function chirp(){
+  if(!enabled)return;
+  const start=ctx.currentTime+.05, pitch=1750+Math.random()*1450;
+  const pan=ctx.createStereoPanner();pan.pan.value=Math.random()*1.4-.7;pan.connect(master);
+  const count=2+Math.floor(Math.random()*3);
+  for(let i=0;i<count;i++){
+   const osc=ctx.createOscillator(),gain=ctx.createGain(),t=start+.158*i;
+   const f=pitch*(1+.09*i);
+   osc.frequency.setValueAtTime(f,t);
+   osc.frequency.exponentialRampToValueAtTime(f*1.28,t+.057);
+   osc.frequency.exponentialRampToValueAtTime(f*.85,t+.124);
+   gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(.036,t+.018);
+   gain.gain.exponentialRampToValueAtTime(.0001,t+.126);
+   osc.connect(gain).connect(pan);osc.start(t);osc.stop(t+.14)
+  }
+  timer=setTimeout(chirp,3100+Math.random()*4600)
+ }
+ function init(){
+  ctx=new AudioContext();master=ctx.createGain();master.gain.value=.46;master.connect(ctx.destination);
+  const noise=ctx.createBuffer(2,ctx.sampleRate*5,ctx.sampleRate);
+  for(let c=0;c<2;c++){
+   const samples=noise.getChannelData(c);
+   for(let i=0;i<samples.length;i++)samples[i]=(Math.random()*2-1)*.18
+  }
+  const rain=ctx.createBufferSource();rain.buffer=noise;rain.loop=true;
+  const filter=ctx.createBiquadFilter();filter.type='lowpass';filter.frequency.value=2500;
+  rain.connect(filter).connect(master);rain.start()
+ }
+ function set(on){
+  if(!ctx&&on)init();
+  enabled=on;clearTimeout(timer);
+  if(on){ctx.resume();chirp()}else if(ctx)ctx.suspend();
+  button.setAttribute('aria-pressed',String(on));button.textContent='Nature sounds · '+(on?'On':'Off')
+ }
+ button.onclick=()=>set(!enabled);
+ new MutationObserver(()=>{if(enabled&&!document.body.classList.contains('street'))set(false)}).observe(document.body,{attributes:true,attributeFilter:['class']});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden&&enabled)set(false)})
+}
 function startBay(){
  const root=document.createElement('div');root.id='bayHUD';
- root.innerHTML='<div id="zoomReadout"><span>Overview</span><i></i></div><div id="tip" hidden></div><div id="cityButtons"><button id="streetBtn">Street level ↓</button><button id="journal">Bay stories</button></div><div id="walkHUD"><div><small>BRACKEN BAY</small><h1 id="district">Lantern Row</h1></div><button id="storyBtn">Nearby story · E</button><button id="overhead">↑ City map</button></div><div id="directions">WASD to walk　 ·　 Drag to look　 ·　 Space to follow the trail　 ·　 H to hide controls</div>';
+ root.innerHTML='<div id="zoomReadout"><span>Overview</span><i></i></div><div id="tip" hidden></div><div id="cityButtons"><button id="streetBtn">Street level ↓</button><button id="journal">Bay stories</button></div><div id="walkHUD"><div><small>BRACKEN BAY</small><h1 id="district">Lantern Row</h1></div><button id="forestAudio" aria-pressed="false">Nature sounds · Off</button><button id="storyBtn">Nearby story · E</button><button id="overhead">↑ City map</button></div><div id="directions">WASD to walk　 ·　 Drag to look　 ·　 Space to follow the trail　 ·　 H to hide controls</div>';
  document.body.append(root);
+ wildlifeSounds(by('forestAudio'));
  const canvas=document.createElement('canvas');canvas.id='bay';document.body.insertBefore(canvas,document.querySelector('header'));
  try{blackpine(canvas)}catch(e){console.error(e);canvas.remove();root.remove();by('enterForest').hidden=true;notify('WebGL unavailable. Using the 2D map.',true)}
 }
