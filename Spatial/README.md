@@ -1,0 +1,8 @@
+# HexMap
+Create one `IMap map = new HexMap();` per city. To bootstrap the test map, issue `map.Place(q, r, kind)` for each entry in `Seed.Layout`, in order. Check each `Result.Ok` and display `Reason` on failure. Call `map.Remove(q, r)` to clear a cell. Economy and pricing belong to the caller. Validate funds before committing placement and record successful commands only.
+
+Cells are pointy axial hexes, radius 5. `Tiles` is a read-only snapshot ordered by row R then Q. Parcel Id is permanent and starts at 1. BuildingId is 0 for vacant cells and sequential from 1 for every placed object, including roads and reservations. Replacing a reservation with a matching building assigns a new object ID. Rejected actions leave both IDs and state untouched.
+
+Road cells form a graph with edges to all adjacent road cells. The permanent western gateway (-5,0) supplies access. `Connected(q,r)` reports whether a road reaches it or a non-road parcel fronts a road that does. Out-of-bounds queries return false. Disconnected roads and zoning reservations are allowed. Structures require access when built. Removing a road may isolate structures, retaining their identity. Read the new snapshot after every successful edit. The caller should exclude isolated structures when counting productive capacity.
+
+The map assumes serialized commands. Road edits flood-fill the 91-cell map and publish a new snapshot. No traffic, grades, polygon subdivisions or multi-cell footprints are modeled. Run `SpatialTests.Run()` from the integration test entry point. The fixture adds an isolated road, bridges and cuts it, restores the path diagonally and replays the starter city plus both zoning types.
