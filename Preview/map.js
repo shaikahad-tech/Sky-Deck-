@@ -409,6 +409,7 @@ vec4 packHDR(vec3 c){
  vec4 t=texture(tex,uv),detail=texture(tex,uv*4.);
  float h=t.b,rough=.65,metal=0.,wet=.0;
  vec3 base=vec3(.1);
+ if(m==22&&P.z>=0.&&abs(P.x-trail(P.z))<4.)m=0;
  if(m==0){
  float edge=abs(P.x-trail(P.z))+.9*(t.g-.5);
  float puddle=1.-smoothstep(.39,.47,t.g+.12*(detail.g-.5)+.3*smoothstep(.95,1.8,edge));
@@ -451,7 +452,23 @@ vec4 packHDR(vec3 c){
  else if(m>=16){
   h=.016*t.b;
   base=(m==17?vec3(.1,.46,.24):vec3(.072,.19,.094))*(.4+t.g+t.b*.35);
+  if(m==23)base=mix(vec3(.12,.22,.042),vec3(.69,.48,.1),smoothstep(9.,24.,P.x))*(.36+t.g);
   if(m==21)base=vec3(.026,.126,.075)*(.46+t.g);
+  if(m==22){
+   float fieldNoise=texture(tex,P.xz*.012).g;
+   float grain=.48*t.g+.32*t.b+.2*detail.b;
+   float side=P.x+(fieldNoise-.5)*12.;
+   float west=1.-smoothstep(-112.,-96.,P.z-.38*abs(P.x)+(grain-.5)*7.);
+   float forest=smoothstep(-30.,-14.,P.z-5.*sin(P.x*.11)+(grain-.5)*9.);
+   base=mix(vec3(.05,.137,.068),vec3(.19,.294,.105),smoothstep(-24.,-9.,side));
+   base=mix(base,vec3(.51,.34,.083),smoothstep(12.,24.,side));
+   base=mix(base,vec3(.044,.125,.069),forest);
+   base=mix(base,vec3(.41,.313,.185),west);
+   base=mix(base,vec3(.195,.213,.194),smoothstep(.11,.61,1.-n.y+P.y*.018));
+   base=mix(base,vec3(.61,.479,.29),1.-smoothstep(-.93,-.08,P.y));
+   base*=(.19+1.15*grain)*(.53+.94*fieldNoise);
+   h=.11*detail.b+.25*t.b;rough=.82;
+  }
   if(m==18||m==20){
    wet=m==20?1.:(.47+.42*t.g)*(1.-smoothstep(9.,60.,eye.y));
    base=m==20?vec3(.009,.055,.072):vec3(.048,.054,.064)*(.35+t.b);
@@ -495,14 +512,23 @@ vec4 packHDR(vec3 c){
   float f=.45+.47*pow(1.-max(0.,dot(n,v)),3.);
   if(m==20)water=mix(water,vec3(.017,.117,.149),.79);light=mix(light*.8,water*vec3(.91,1.08,1.18)+vec3(.019,.04,.05),wet*f);
  }
+ if(m==20){
+  float coast=-147.+9.*sin(P.x*.079)+4.*cos(P.x*.195)+2.*sin(P.x*.37)+.44*max(0.,P.x-10.);
+  float gap=coast-P.z+1.2*t.g+.45*sin(time*1.7+P.x*.61);
+  light+=vec3(.25,.46,.41)*(1.-smoothstep(.0,11.,gap))*(.44+t.b);
+  light+=vec3(.57,.75,.74)*(1.-smoothstep(.14,1.1,abs(gap-2.3)))*detail.b;
+ }
  if(P.z<0.&&m!=20&&P.y<.06){
   vec2 a=abs(P.xz-selectedPos);
   if(max(a.y,dot(a,vec2(.866,.5)))<5.94)light+=vec3(.12,.7,.46);
   vec2 cell=vec2(-P.x/10.392305,(P.z+66.)/12.);
-  float r=floor(cell.x+.5);
-  vec2 d=abs(vec2((cell.x-r)*10.392305,(fract(cell.y-r*.5+.5)-.5)*12.));
-  float edge=max(d.y,dot(d,vec2(.866,.5)));
-  if(abs(edge-6.)<.085)light+=vec3(.15,.34,.32)*planning;
+  for(int k=0;k<2;k++){
+   float r=floor(cell.x)+float(k),q=floor(cell.y-r*.5+.5);
+   if(max(abs(r),max(abs(q),abs(q+r)))>5.)continue;
+   vec2 d=abs(vec2((cell.x-r)*10.392305,(cell.y-r*.5-q)*12.));
+   float edge=max(d.y,dot(d,vec2(.866025,.5)));
+   light+=vec3(.16,.24,.19)*(1.-smoothstep(.035,.16,abs(edge-6.)))*planning;
+  }
  }
  color=packHDR(light);
  }`);
@@ -648,20 +674,54 @@ vec4 packHDR(vec3 c){
   }
  }
  const trail=z=>1.6*sin(z*.23)+.6*sin(z*.47);
+ // Grade a single continuous surface below the buildable district. Keep the
+ // central road and trail level, with a rocky inlet and ridges beyond town.
+ const blend=(a,b,v)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t)};
+ function shoreline(X){
+  return -147+9*sin(X*.079)+4*cos(X*.195)+2*sin(X*.37)+.44*Math.max(0,X-10)
+ }
+ function landHeight(X,Z){
+  const surf=Z-shoreline(X);
+  const coast=blend(10,-8,surf);
+  const edge=Math.max(Math.abs(X)-59,Math.abs(Z+66)+Math.abs(X)*.577-69);
+  const ridge=blend(1,72,edge)*blend(13,65,Math.abs(X)+Math.max(0,Z-55))*blend(4,50,surf);
+  const waves=sin(.062*X+.031*Z)*cos(.053*Z)+.46*cos(.147*X-.097*Z)+.18*sin(.321*X+.171*Z);
+  return -.025+ridge*(15+7*waves)+blend(1,16,edge)*blend(5,21,Math.abs(X))*(.62+.4*waves)-coast*(2.3+.45*waves)
+ }
+ function district(X,Z){
+  if(Z<-105+.38*Math.abs(X))return 'West Landing';
+  if(Z>-23+5*sin(X*.11))return Z>=0?'Blackpine Trail':'Pine Gate';
+  if(Math.abs(X)<16)return 'Lantern Row';
+  return X<0?'Cedar Heights':'Amber Meadows'
+ }
  const trees=[[],[]],stones=[],grass=[];
  for(let i=0;i<1900;i++){
   let z=random()*87-6,x=random()*74-37;
   if(Math.abs(x-trail(z))<2.05+random()*1.28||Math.abs(x)>z*.98+9)continue;
   if((z<4&&Math.abs(x)<4.2)||Math.hypot(x,z-41)>44)continue;
   let near=Math.abs(x)<13&&z<44;
-  trees[near?0:1].push(x,0,z,.49+random()*.98)
+  trees[near?0:1].push(x,landHeight(x,z),z,.49+random()*.98)
  }
  for(let i=0;i<2;i++){pine(i?32:105);mesh(trees[i])}
  for(let j=0;j<3200;j++){
   let z=random()*57-4,x=trail(z)+(random()<.5?-1:1)*(1.05+random()**2*10);
-  grass.push(x,-.035,z,.24+random()*.95);
-  stones.push(x+random()-.5,-.034,z,(.06+random()**4*.6)*Math.min(1,Math.abs(x-trail(z))*.6))
+  grass.push(x,landHeight(x,z)-.025,z,.24+random()*.95);
+  stones.push(x+random()-.5,landHeight(x,z)-.04,z,(.06+random()**4*.6)*Math.min(1,Math.abs(x-trail(z))*.6))
  }
+ // Layers of distant conifers, coastal scree and meadow grasses.
+ const foothills=[];
+ for(let i=0;i<4500;i++){
+  let X=random()*320-160,Z=random()*295-155,Y=landHeight(X,Z);
+  if(Y<.24||Z-shoreline(X)<10||Math.abs(X)<36&&Z<74)continue;
+  if(X>0&&Z<-30&&random()<.78)continue;
+  foothills.push(X,Y-.34,Z,.27+.58*random())
+ }
+ for(let i=0;i<1100;i++){
+  let X=random()*260-130,Z=shoreline(X)+random()*13-5;
+  stones.push(X,landHeight(X,Z)-.14,Z,.4+random()**3*2.7)
+ }
+ for(let j=0;j<5;j++)tube(0,j*2.5,0,5.7,3.32-.48*j,.03,21,7);
+ mesh(foothills);
  for(let i=0;i<18;i++){
   let a=random()*tau,h=.1+random()*.39,r=random()*.36;
   face([0,0,0],[.034,0,.02],[r*cos(a),h,r*sin(a)],[r*cos(a)*.76,h*.77,r*sin(a)*.76],[cos(a),.7,sin(a)],3)
@@ -680,8 +740,37 @@ vec4 packHDR(vec3 c){
  tube(0,1.08,0,.42,.115,.115,7,12);
  for(let i=0;i<4;i++)tube(.13*cos(i*PI/2),1.08,.13*sin(i*PI/2),.43,.013,.013,6,6);
  tube(0,1.49,0,.185,.232,.04,6);tube(0,1.66,0,.069,.042,.001,6);mesh(poles);
- disk(0,-.012,41,45,0,44);face([-350,-.28,-350],[350,-.28,-350],[350,-.28,350],[-350,-.28,350],[0,1,0],20);mesh([0,0,0,1]);
+ const point=(u,v)=>[u,landHeight(u,v),v];
+ for(let X=-246;X<246;X+=2)for(let Z=-208;Z<220;Z+=2){
+  let a=point(X,Z),b=point(X+2,Z),c=point(X+2,Z+2),d=point(X,Z+2);
+  const n=[(a[1]+d[1]-b[1]-c[1])*.25,1,(a[1]+b[1]-c[1]-d[1])*.25];
+  face(a,b,c,d,n,22)
+ }
+ face([-400,-1.13,-400],[400,-1.13,-400],[400,-1.13,400],[-400,-1.13,400],[0,1,0],20);
+ mesh([0,0,0,1]);
  const fixed=groups.length,cityLamps=[],walls=[];
+ const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+ const captions=[[-42,-70],[41,-68],[-24,-125],[6,14]].map(([X,Z])=>{
+  const el=document.createElement('span');
+  el.textContent=district(X,Z);el.className='landName';
+  by('bayHUD').append(el);
+  return {X,Z,el}
+ });
+ function projectNames([X,Y,Z,yaw,pitch],zoomLevel){
+  const opacity=mode==='Inspect'?blend(.68,.96,zoomLevel):0;
+  for(const label of captions){
+   const dx=label.X-X,dz=label.Z-Z,dy=landHeight(label.X,label.Z)-Y-3;
+   const f=dx*sin(yaw)+dz*cos(yaw);
+   const depth=f*cos(pitch)+dy*sin(pitch);
+   if(depth<1||!opacity){label.el.hidden=true;continue}
+   const scale=innerHeight*.78/depth;
+   const u=innerWidth*.5+(dx*cos(yaw)-dz*sin(yaw))*scale;
+   const v=innerHeight*.5-(dy*cos(pitch)-f*sin(pitch))*scale;
+   label.el.hidden=u<325||u>innerWidth-85||v<100||v>innerHeight-160;
+   label.el.style.opacity=opacity;
+   label.el.style.transform='translate('+u+'px,'+v+'px) translate(-50%,-50%) scale('+(.86+.14*opacity)+')'
+  }
+ }
  const centers=t=>[-10.392305*t.r,12*(t.q+t.r/2)-66];
  let plots=[],lastCity='',focus=[-1000,-1000],hoverId=0;
  function box(x,y,z,w,h,d,m){
@@ -703,11 +792,11 @@ vec4 packHDR(vec3 c){
   let {x,z,kind:k}=t;
   const lamp=t.connected?12:10;
   for(let i of [-1,1]){
-   box(x+i*4.97,.028,z,2.06,.079,2.88,4);
+   box(x+i*4.97,-.075,z,2.06,.182,2.88,4);
    for(let j of [-1,1]){box(x+i*4.1,.23,z+j*2.79,.74,.64,1.38,10);box(x+i*4.1,.85,z+j*2.79,.66,.48,1.26,17)}
   }
   walls.push([x,z,4.25,4.25]);
-  box(x,.035,z,9,.21,9,4);
+  box(x,-.13,z,9,.375,9,4);
   if(k==='Power'){
    tube(x,.2,z,13,.53,.24,9);box(x,13,z,1,.8,1.8,9);
    for(let i=0;i<3;i++){
@@ -770,11 +859,12 @@ vec4 packHDR(vec3 c){
   }
   plots=data.tiles.map(t=>{let [x,z]=centers(t);return {...t,x,z}});
   seed=238;walls.length=cityLamps.length=0;
-  let pines=[];
+  let pines=[],tufts=[];
   // Conifer crowns retain volume at map distances.
   for(const t of plots){
    const {x,z,kind:k}=t;
-   disk(x,0,z,6.94,k==='Residential'?17:k==='Commercial'?14:16,6);
+   if(k==='Residential'||k==='Commercial')disk(x,.012,z,6.9,k==='Residential'?17:14,6);
+   if(k==='Road'||!['Empty','Residential','Commercial'].includes(k))disk(x,.001,z,6.93,16,6);
    if(k==='Road'){
     disk(x,.025,z,2.68,18);
     for(const v of plots){
@@ -801,21 +891,33 @@ vec4 packHDR(vec3 c){
     box(X,3.8,z,.67,.16,.67,10);box(X,3.22,z,.38,.58,.38,t.connected?7:13);
     if(t.connected)cityLamps.push([X,3.45,z])
    }else if(k==='Empty'){
-    for(let j=0;j<(t.connected?2:7);j++){
+    const region=district(x,z);
+    const count=region==='Amber Meadows'?105:region==='West Landing'?19:38;
+    for(let j=0;j<count;j++){
+     const theta=random()*tau,r=5.8*sqrt(random());
+     const X=x+r*cos(theta),Z=z+r*sin(theta);
+     if(Math.abs(X)>3.3)tufts.push(X,landHeight(X,Z)-.028,Z,.3+random()*.68)
+    }
+    for(let j=0;j<(t.connected?2:region==='Amber Meadows'?1:region==='West Landing'?3:8);j++){
      let a=random()*tau,r=2.4+2.85*random();
      let X=x+r*cos(a),Z=z+r*sin(a);
-     if(Math.abs(X)>2.9||Z<-126)pines.push(X,0,Z,.17+random()*(t.connected?.14:.38))
+     if(Math.abs(X)>2.9||Z<-126)pines.push(X,landHeight(X,Z),Z,.18+random()*(t.connected?.14:region==='Cedar Heights'?.6:.38))
     }
    }else if(!['Residential','Commercial'].includes(k))block(t)
   }
   // The historic footpath continues past the last buildable road.
   for(let t of plots.filter(t=>t.r===0&&t.kind==='Empty'))paving(0,t.z-6,0,t.z+6,3.1,.064,19);
-  disk(-8,0,-129,4,4);tube(-8,0,-129,10,2,1.15,9);tube(-8,5,-129,1.8,1.65,1.48,8);
+  tube(-8,-1.3,-129,1.34,4.45,4,4,18);disk(-8,.04,-129,4,4);tube(-8,0,-129,10,2,1.15,9);tube(-8,5,-129,1.8,1.65,1.48,8);
   tube(-8,10,-129,.5,1.9,1.9,10);tube(-8,10.5,-129,1.7,1,1,7);tube(-8,12.2,-129,1.5,1.85,.03,8);
   walls.push([-8,-129,2,2]);
   mesh([0,0,0,1]);pine(48);
   for(let j=0;j<6;j++)tube(0,2.4+j*1.96,0,4.6,2.9-.37*j,.035,21,9);
   if(pines.length)mesh(pines);else vertices=[];
+  for(let j=0;j<9;j++){
+   const a=j*2.4,r=.08+random()*.29,h=.18+random()*.37;
+   face([0,0,0],[.07,0,.03],[cos(a)*r,h,sin(a)*r],[cos(a)*r*.81,h*.77,sin(a)*r*.83],[cos(a),.73,sin(a)],23)
+  }
+  if(tufts.length)mesh(tufts);else vertices=[];
   bind(sunTarget,2048,2048);draw(shadowPass)
  }
 
@@ -842,8 +944,14 @@ vec4 packHDR(vec3 c){
   if(!data){token=requestAnimationFrame(tick);return}
   sync();
   if(!fb||w!==Math.min(1600,innerWidth)||Math.abs(w*innerHeight/innerWidth-h)>1)resize();
-  level+=(targetLevel-level)*(1-Math.exp(-dt*6));
-  if(Math.abs(level-targetLevel)<.002)level=targetLevel;
+  // Exact damped spring, stable even when scroll events arrive between frames.
+  const offset=level-targetLevel,rate=10,decay=Math.exp(-rate*dt);
+  const impulse=zoomSpeed+rate*offset;
+  level=targetLevel+(offset+impulse*dt)*decay;
+  zoomSpeed=(zoomSpeed-rate*impulse*dt)*decay;
+  if(reducedMotion.matches||(Math.abs(level-targetLevel)<.001&&Math.abs(zoomSpeed)<.02)){
+   level=targetLevel;zoomSpeed=0
+  }
   const flying=level>.06;
   const run=keys.has('shift')?9:4.1;
   if(!flying&&!document.querySelector('dialog').open){
@@ -867,9 +975,10 @@ vec4 packHDR(vec3 c){
   }
   const yaw=look+Math.atan2(sin(-PI/2-look),cos(-PI/2-look))*Math.min(1,level*1.4);
   const angle=tilt+(-1.19-tilt)*Math.min(1,Math.pow(level,.59));
-  const height=1.68+level*level*142;
+  const height=1.68+level*level*142+landHeight(x,z)*(1-level);
   const backDistance=(height-1.68)*.4;
-  const cx=x+(panX-x)*level,cz=z+(panZ-z)*level;
+  const travel=blend(.12,1,level);
+  const cx=x+(panX-x)*travel,cz=z+(panZ-z)*travel;
   const camera=[cx-backDistance*sin(yaw),height,cz-backDistance*cos(yaw),yaw,angle];
   const all=[...cityLamps];
   for(let i=0;i<lights.length;i+=3)all.push(lights.slice(i,i+3));
@@ -877,10 +986,20 @@ vec4 packHDR(vec3 c){
   const chosen=plots.find(t=>t.id===(hoverId||selected));
   focus=chosen?[chosen.x,chosen.z]:[-1000,-1000];
   lastCamera=camera;
+  projectNames(camera,level);
+  const zoomReadout=by('zoomReadout');
+  if(zoomReadout){
+   zoomReadout.style.setProperty('--progress',100*level+'%');
+   const name=level>.74?'Overview':level>.39?'District':level>.095?'Rooftops':'Street';
+   if(zoomReadout.firstChild.textContent!==name)zoomReadout.firstChild.textContent=name;
+  }
   document.body.classList.toggle('street',targetLevel<.1);
   const title=document.querySelector('#district');
-  const zone=z>=0?'Blackpine Trail':z<-105?'West Landing':z<-35?'Lantern Row':'Pine Gate';
-  if(title.textContent!==zone)title.textContent=zone;
+  const zone=district(x,z);
+  if(title.textContent!==zone){
+   title.textContent=zone;
+   if(!reducedMotion.matches)title.animate([{opacity:0,transform:'translateY(12px)'},{opacity:1,transform:'translateY(0)'}],{duration:460,easing:'ease-out'})
+  }
 
 
   previous??=camera;
@@ -919,11 +1038,11 @@ vec4 packHDR(vec3 c){
   }
   token=requestAnimationFrame(tick)
  }
- let x=0,level=1,targetLevel=1,panX=6,panZ=-82,lastCamera,drag;
+ let x=0,level=1,targetLevel=1,zoomSpeed=0,panX=6,panZ=-82,lastCamera,drag;
  z=-97;
  function pass(X,Z){
-  if(Z>0)return Z<55&&Math.abs(X)<28&&Math.hypot(X,Z-41)<44.7;
-  return plots.some(t=>Math.hypot(t.x-X,t.z-Z)<6.1)&&!walls.some(([u,v,w,d])=>Math.abs(X-u)<w&&Math.abs(Z-v)<d)
+  if(Z>0)return Z<70&&Math.abs(X)<32;
+  return Math.abs(X)<72&&Z>shoreline(X)+3&&!walls.some(([u,v,w,d])=>Math.abs(X-u)<w&&Math.abs(Z-v)<d)
  }
  function aimAt(e){
   if(!lastCamera)return;
@@ -948,6 +1067,7 @@ vec4 packHDR(vec3 c){
   return plots.find(t=>{let p=Math.abs(A-t.x),q=Math.abs(B-t.z);return q<=6&&p*.866+q*.5<=6})
  }
  function zoom(n){
+  hoverId=0;by('tip').hidden=true;
   walk=0;
   if(n===1){if(location.hash==='#street'||location.hash==='#forest')window.history.replaceState(null,'',location.pathname+location.search);panX=6;panZ=-82;tilt=-.038;look=0}
   if(n<.1&&targetLevel>=.1){by("tip").hidden=true;
@@ -963,13 +1083,26 @@ vec4 packHDR(vec3 c){
   selected=0;choose('Inspect');zoom(0);look=0;tilt=-.038;x=0;
   z=where==='forest'?0:-97;if(!pass(x,z))z=-126
  }
- canvas.onwheel=e=>{e.preventDefault();zoom(targetLevel+Math.sign(e.deltaY)*Math.min(.22,Math.abs(e.deltaY)*.0025))};
+ let wheelGoal=1,wheelTime=0;
+ canvas.onwheel=e=>{
+  e.preventDefault();
+  if(!e.deltaY)return;
+  const now=performance.now();
+  if(now-wheelTime>220)wheelGoal=targetLevel;
+  wheelTime=now;
+  const delta=e.deltaY*(e.deltaMode===1?20:e.deltaMode===2?300:1);
+  wheelGoal=Math.max(0,Math.min(1,wheelGoal+Math.sign(delta)*Math.min(.22,Math.abs(delta)*.0025)));
+  zoom(wheelGoal);
+  const bar=by('zoomReadout');
+  bar.classList.add('visible');
+  clearTimeout(bar.hideTimer);bar.hideTimer=setTimeout(()=>bar.classList.remove('visible'),1100)
+ };
  canvas.onpointerdown=e=>{drag=[e.clientX,e.clientY,0];canvas.setPointerCapture(e.pointerId)};
  canvas.onpointermove=e=>{
   if(!drag){
-   const hit=targetLevel?aimAt(e):null;hoverId=hit?.id||0;
+   const hit=targetLevel&&Math.abs(level-targetLevel)<.02?aimAt(e):null;hoverId=hit?.id||0;
    const tip=by('tip');tip.hidden=!hit;
-   if(hit){tip.textContent=hit.kind+' · '+hit.id+(hit.kind==='Empty'&&hit.connected?' · Buildable':!hit.connected&&hit.kind!=='Empty'?' · No access':'');tip.style.left=e.clientX+15+'px';tip.style.top=e.clientY+16+'px'}
+   if(hit){tip.textContent=district(hit.x,hit.z)+' · '+hit.kind+' '+hit.id+(hit.kind==='Empty'&&hit.connected?' · Buildable':!hit.connected&&hit.kind!=='Empty'?' · No access':'');tip.style.left=e.clientX+15+'px';tip.style.top=e.clientY+16+'px'}
    return
   }
   let dx=e.clientX-drag[0],dy=e.clientY-drag[1];drag=[e.clientX,e.clientY,drag[2]+Math.hypot(dx,dy)];
@@ -1011,7 +1144,7 @@ vec4 packHDR(vec3 c){
 }
 function startBay(){
  const root=document.createElement('div');root.id='bayHUD';
- root.innerHTML='<div id="tip" hidden></div><div id="cityButtons"><button id="streetBtn">Street level ↓</button><button id="journal">Bay stories</button></div><div id="walkHUD"><div><small>BRACKEN BAY</small><h1 id="district">Lantern Row</h1></div><button id="storyBtn">Nearby story · E</button><button id="overhead">↑ City map</button></div><div id="directions">WASD to walk　 ·　 Drag to look　 ·　 Space to follow the trail　 ·　 H to hide controls</div>';
+ root.innerHTML='<div id="zoomReadout"><span>Overview</span><i></i></div><div id="tip" hidden></div><div id="cityButtons"><button id="streetBtn">Street level ↓</button><button id="journal">Bay stories</button></div><div id="walkHUD"><div><small>BRACKEN BAY</small><h1 id="district">Lantern Row</h1></div><button id="storyBtn">Nearby story · E</button><button id="overhead">↑ City map</button></div><div id="directions">WASD to walk　 ·　 Drag to look　 ·　 Space to follow the trail　 ·　 H to hide controls</div>';
  document.body.append(root);
  const canvas=document.createElement('canvas');canvas.id='bay';document.body.insertBefore(canvas,document.querySelector('header'));
  try{blackpine(canvas)}catch(e){console.error(e);canvas.remove();root.remove();by('enterForest').hidden=true;notify('WebGL unavailable. Using the 2D map.',true)}

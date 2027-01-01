@@ -63,3 +63,12 @@ dialog::backdrop{background:#081d2d80;backdrop-filter:blur(4px)}dialog p{line-he
 
 #tip{position:absolute;pointer-events:none;padding:7px 10px;background:#092834e8;border-radius:8px;color:white;font-size:13px}
 #enterForest{top:94px}
+.landName{position:absolute;top:0;left:0;color:#fff9de;font:600 12px Georgia,serif;letter-spacing:2.4px;text-transform:uppercase;pointer-events:none;white-space:nowrap;text-shadow:0 1px 3px #061814,0 2px 8px #061814,0 0 12px #061814;background:radial-gradient(ellipse,#142d27aa,transparent 70%);padding:16px 26px}
+.landName:after{content:'';display:block;height:1px;background:linear-gradient(90deg,transparent,#fff7d7,transparent);margin:6px auto 0;width:70%}
+#zoomReadout{pointer-events:none;position:absolute;z-index:3;bottom:22%;left:50%;transform:translate(-50%,12px);padding:9px 18px;background:#0b202ad9;border:1px solid #fff2;border-radius:10px;opacity:0;transition:opacity .28s,transform .28s;font-size:12px;letter-spacing:1px}
+#zoomReadout.visible{transform:translate(-50%,0);opacity:1}
+#zoomReadout i{display:block;height:3px;border-radius:1px;width:108px;margin-top:7px;background:linear-gradient(to right,var(--mint) var(--progress),#ffffff35 var(--progress))}
+@media(prefers-reduced-motion:no-preference){
+.street #walkHUD,.street #directions{animation:land-in .5s .35s both}
+@keyframes land-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+}
