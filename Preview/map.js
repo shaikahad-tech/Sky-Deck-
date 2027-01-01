@@ -202,6 +202,11 @@ function resize(){
 }
 function hit(e){
  let x=(e.clientX-ox)/scale,y=(e.clientY-oy)/scale;
+ if(mode==='Inspect'||mode==='Remove'){
+  const heights={Homes:22,Jobs:52,Power:48,Water:38,School:21,Clinic:28};
+  const object=tiles.findLast(t=>Math.abs(x-t.x)<14 && y<t.y && t.y-y<heights[t.kind]);
+  if(object)return object
+ }
  return tiles.find(t=>{let a=x-t.x,b=(y-t.y)/K,u=Math.abs(a*Math.cos(A)+b*Math.sin(A)),v=Math.abs(-a*Math.sin(A)+b*Math.cos(A));return u<=34.6411&&v+u/Math.sqrt(3)<=40.001})
 }
 function magnify(n){zoom=n?Math.max(.6,Math.min(2.4,zoom*n)):1;if(!n)dx=dy=0;frame()}

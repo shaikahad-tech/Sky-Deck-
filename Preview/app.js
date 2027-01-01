@@ -33,10 +33,14 @@ function send(action,fields={}){
   if(typeof fields==='function')fields=fields();
   const res=await fetch('/city',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...fields})});
   if(!res.ok)throw Error(res.status);
+  const previous=data?.state.population;
   data=await res.json();if(!data.result.ok||data.result.reason)notify(data.result.reason,!data.result.ok);
   if(!data.result.ok&&action==='tick')pause();
   if(!document.querySelector('nav button'))buildTools();
-  render()
+  render();
+  if(action==='tick'&&previous!==data.state.population&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+   by('people').querySelector('b').animate([{color:previous<data.state.population?'#87f3c4':'#ffb280'},{color:'#f6faf6'}],{duration:420})
+  }
  }).catch(e=>{console.error(e);pause();notify('Preview unavailable. Restart the local server and refresh.',true)});
  return queue
 }
@@ -75,7 +79,8 @@ function render(){
   return '<div><div class="row"><label><span style="color:'+c+'">'+ic(u.name,15)+'</span>'+u.name+'</label><b class="'+(bad?'bad':'')+'">'+u.used+' / '+u.capacity+'</b></div><div class="track"><div style="background:'+c+';width:'+Math.min(100,u.used*100/Math.max(u.capacity,1))+'%"></div></div></div>'
  }).join('');
  const alerts=by('alert');alerts.className=deficits.length?'bad':'good';
- alerts.textContent=deficits.length?deficits.map(u=>u.name+' short by '+(u.used-u.capacity)).join(' · ')+' · Growth stalled':'✓  Services covered';
+ const penalty=25*deficits.filter(u=>['Power','Water'].includes(u.name)).length;
+ alerts.textContent=deficits.length?deficits.map(u=>u.name+' short by '+(u.used-u.capacity)).join(' · ')+' · Growth stalled'+(penalty?' · −'+penalty+'% receipts':''):'✓  Services covered';
  let t=data.tiles.find(t=>t.id===selected),p=by('selected');
  p.hidden=!t;
  if(t){
