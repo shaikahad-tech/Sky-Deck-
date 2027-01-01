@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sky Deck · Bracken Bay</title><link rel="icon" href="data:,"><link rel="stylesheet" href="style.css"></head>
+<body>
+<canvas id="sea"></canvas><canvas id="land" tabindex="0" aria-label="Bracken Bay. Move parcel focus with arrows, Enter to build or inspect, Escape to inspect."></canvas>
+<header>
+<div class="panel brand"><svg width="42" height="44" viewBox="0 0 44 46" fill="none"><path d="M3 28L22 39L41 28M3 21L22 32L41 21" stroke="#67e5be" stroke-width="3.5" stroke-linejoin="round"/><path d="M2 14L22 3L42 14L22 25Z" fill="#9cf9ce"/><path d="M14 14L22 9L30 14L22 18Z" fill="#174b52"/></svg><div><strong>SKY DECK</strong><small>Bracken Bay</small></div></div>
+<div class="panel clock"><span id="date"></span><button id="play" title="Play or pause (Space)"></button><button id="step" title="Advance one day (.)"></button><button id="speed" title="Cycle speed (F)">1×</button></div>
+<div class="panel actions"><button id="save">Save</button><button id="load">Load</button><button id="help" title="Field guide (?)">?</button></div>
+</header>
+<aside>
+<section class="panel">
+<div class="row"><h2>City budget</h2><button id="history">Ledger ↗</button></div>
+<div id="money"></div><div id="profit"></div>
+<div class="row line"><span>Tax rate</span><div class="row"><button id="minus" aria-label="Decrease tax">−</button><b id="tax"></b><button id="plus" aria-label="Increase tax">+</button></div></div>
+<div class="row"><span>Receipts · last day</span><b id="income"></b></div>
+<div class="row"><span>Upkeep · last day</span><b id="expense"></b></div>
+<div class="row"><span>Next receipts</span><b id="forecast"></b></div>
+</section>
+<section class="panel"><div class="row"><h2>Community</h2><span id="demand"></span></div>
+<div id="people"></div><div id="supply"></div><div id="alert" role="status"></div></section>
+</aside>
+<div id="view" class="panel"><button id="zoomIn" title="Zoom in (+)">+</button><button id="center" title="Center map (Home)"></button><button id="zoomOut" title="Zoom out (-)">−</button></div>
+<div id="selected" class="panel" hidden></div>
+<div id="message" role="status" hidden></div>
+<footer><div id="hint"></div><nav class="panel" aria-label="Build tools"></nav></footer>
+<dialog><button id="close" aria-label="Close">×</button><article></article></dialog>
+<script src="map.js"></script><script src="app.js"></script></body></html>
